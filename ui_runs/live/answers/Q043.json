@@ -1,0 +1,127 @@
+{
+  "id": "Q043",
+  "question": "What was the total revenue in Germany in 2025?",
+  "status": "answered",
+  "answer_value": 88620.68,
+  "unit": "USD",
+  "answer_text": "Total revenue in 2025 (country Germany) was 88,620.68 USD (completed orders only).",
+  "reason_code": null,
+  "remedy": null,
+  "clarification_options": [],
+  "conditional_answers": [],
+  "alternatives": [
+    {
+      "label": "gross sales including refunded and cancelled orders",
+      "value": 118939.79
+    },
+    {
+      "label": "revenue if the FX carry-forward months used the next available month rate instead",
+      "value": 88626.51
+    }
+  ],
+  "assumptions": [
+    "Revenue counts completed orders only; refunded and cancelled orders are excluded (rule 5)",
+    "EUR orders are converted to USD with the monthly FX rate; missing months carry forward the latest earlier rate (rule 6)",
+    "Amounts are in USD (rule 10)",
+    "Order dates are parsed with the source system format (rule 3)"
+  ],
+  "data_quality_notes": [
+    "55 duplicate order rows removed (rule 1)",
+    "37 status values normalized with strip().lower() (rule 2)",
+    "4 duplicate customer rows removed (rule 8)",
+    "20 product weights converted from lb to kg (rule 9)",
+    "FX rate missing for 2024-08, 2025-05; carried forward the latest earlier month (rule 6)",
+    "36 missing USD unit prices filled from list_price_usd (rule 4)",
+    "18 orders have no customer_id; country and segment set to Unknown (rule 8)",
+    "finance_summary disagrees with the order data for 2025-03, 2025-09; this answer follows the order data (rule 5)."
+  ],
+  "health": [
+    {
+      "issue": "ambiguous_dates",
+      "count": 524,
+      "severity": "high",
+      "how_handled": "rule 3: parsed by source_system (US_SHOP MM/DD, EU_SHOP DD/MM)"
+    },
+    {
+      "issue": "duplicate_order_rows",
+      "count": 55,
+      "severity": "high",
+      "how_handled": "rule 1: deduplicate by order_id, keep the first occurrence"
+    },
+    {
+      "issue": "finance_conflicts",
+      "count": 3,
+      "severity": "high",
+      "how_handled": "rule 5: answers follow the order data; finance numbers are reported side by side"
+    },
+    {
+      "issue": "missing_fx_months",
+      "count": 2,
+      "severity": "high",
+      "how_handled": "rule 6: carry forward the latest earlier month rate"
+    },
+    {
+      "issue": "mixed_currencies",
+      "count": 916,
+      "severity": "high",
+      "how_handled": "rule 5/6/10: converted to USD with the monthly fx rate"
+    },
+    {
+      "issue": "duplicate_customer_rows",
+      "count": 4,
+      "severity": "medium",
+      "how_handled": "rule 8/13: deduplicate customers by customer_id"
+    },
+    {
+      "issue": "missing_customer_id",
+      "count": 18,
+      "severity": "medium",
+      "how_handled": "rule 8: country and segment set to Unknown; excluded from top customers"
+    },
+    {
+      "issue": "missing_unit_price",
+      "count": 36,
+      "severity": "medium",
+      "how_handled": "rule 4: USD prices filled from products.list_price_usd"
+    },
+    {
+      "issue": "non_normalized_status",
+      "count": 37,
+      "severity": "medium",
+      "how_handled": "rule 2: status is normalized with strip().lower()"
+    }
+  ],
+  "caveats": {
+    "finance_conflict_months": [
+      "2025-03",
+      "2025-09"
+    ],
+    "fx_carried_rows": 2,
+    "price_filled_rows": 1,
+    "rows_in_scope": 66,
+    "unknown_customer_rows": 0
+  },
+  "evidence": {
+    "tables": [
+      "orders.csv",
+      "fx_rates.csv",
+      "customers.csv",
+      "products.csv"
+    ],
+    "rows_used": 66,
+    "filters": "{\"currency\": \"USD\", \"filters\": {\"country\": \"DE\"}, \"period\": {\"kind\": \"year\", \"year\": 2025}}"
+  },
+  "code_path": "ui_runs/live/answers/Q043.py",
+  "sql_code_path": "ui_runs/live/answers/Q043_sql.py",
+  "verification": {
+    "verified": true,
+    "reproduced_value": 88620.68,
+    "message": "re-ran 1 script(s) in fresh processes; all values reproduced"
+  },
+  "crosscheck": {
+    "agree": true,
+    "sql_value": 88620.68,
+    "message": "pandas and SQL implementations agree"
+  },
+  "confidence": "high"
+}

@@ -1,0 +1,35 @@
+{
+  "id": "Q052",
+  "question": "Who are the top 3 customers by revenue in Toys in 2025?",
+  "status": "refused",
+  "answer_value": null,
+  "unit": null,
+  "answer_text": "I can't determine this from the data: part of the question cannot be honoured by the matching analysis and would be silently dropped (the category filter 'Toys' cannot be applied by 'top_customers' and would be silently ignored; country, category and segment filters work only on total revenue, order count and average order value). To make this answerable: Remove the extra condition or ask a supported combination: country, category and segment filters work only on total revenue, order count and average order value.",
+  "reason_code": "UNSUPPORTED_FILTER",
+  "remedy": "Remove the extra condition or ask a supported combination: country, category and segment filters work only on total revenue, order count and average order value.",
+  "clarification_options": [],
+  "conditional_answers": [],
+  "alternatives": [],
+  "assumptions": [],
+  "data_quality_notes": [],
+  "health": [],
+  "caveats": {},
+  "evidence": {
+    "tables": [],
+    "rows_used": 0,
+    "filters": "none"
+  },
+  "code_path": null,
+  "sql_code_path": null,
+  "verification": {
+    "verified": null,
+    "reproduced_value": null,
+    "message": "no code was run"
+  },
+  "crosscheck": {
+    "agree": null,
+    "sql_value": null,
+    "message": "no SQL implementation was run"
+  },
+  "confidence": "high"
+}

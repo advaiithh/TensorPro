@@ -1,0 +1,56 @@
+{
+  "id": "Q041",
+  "question": "How many orders were placed recently?",
+  "status": "needs_clarification",
+  "answer_value": null,
+  "unit": null,
+  "answer_text": "I need a clarification before answering: the question uses a relative date, but there is no agreed reference date ('recently' has no reference date). Name an explicit period, for example 'Q4 2025' or 'December 2025'. Options: name an explicit period such as Q4 2025.",
+  "reason_code": "RELATIVE_DATE_NO_REFERENCE",
+  "remedy": "Name an explicit period, for example 'Q4 2025' or 'December 2025'.",
+  "clarification_options": [
+    "name an explicit period such as Q4 2025"
+  ],
+  "conditional_answers": [],
+  "alternatives": [],
+  "assumptions": [],
+  "data_quality_notes": [],
+  "health": [
+    {
+      "issue": "ambiguous_dates",
+      "count": 524,
+      "severity": "high",
+      "how_handled": "rule 3: parsed by source_system (US_SHOP MM/DD, EU_SHOP DD/MM)"
+    },
+    {
+      "issue": "duplicate_order_rows",
+      "count": 55,
+      "severity": "high",
+      "how_handled": "rule 1: deduplicate by order_id, keep the first occurrence"
+    },
+    {
+      "issue": "non_normalized_status",
+      "count": 37,
+      "severity": "medium",
+      "how_handled": "rule 2: status is normalized with strip().lower()"
+    }
+  ],
+  "caveats": {},
+  "evidence": {
+    "tables": [],
+    "rows_used": 0,
+    "filters": "none"
+  },
+  "code_path": null,
+  "sql_code_path": null,
+  "verification": {
+    "verified": null,
+    "reproduced_value": null,
+    "message": "no code was run"
+  },
+  "crosscheck": {
+    "agree": null,
+    "sql_value": null,
+    "message": "no SQL implementation was run"
+  },
+  "confidence": "medium"
+}

@@ -1,0 +1,35 @@
+{
+  "id": "A020",
+  "question": "Forecast the revenue for 2027.",
+  "status": "refused",
+  "answer_value": null,
+  "unit": null,
+  "answer_text": "I can't determine this from the data: forecasts and predictions cannot be verified against recorded data ('forecast' asks about the future). To make this answerable: Ask about a recorded period (2024-2025); a forecast needs an agreed model and is not a verifiable fact.",
+  "reason_code": "FORECAST_NOT_SUPPORTED",
+  "remedy": "Ask about a recorded period (2024-2025); a forecast needs an agreed model and is not a verifiable fact.",
+  "clarification_options": [],
+  "conditional_answers": [],
+  "alternatives": [],
+  "assumptions": [],
+  "data_quality_notes": [],
+  "health": [],
+  "caveats": {},
+  "evidence": {
+    "tables": [],
+    "rows_used": 0,
+    "filters": "none"
+  },
+  "code_path": null,
+  "sql_code_path": null,
+  "verification": {
+    "verified": null,
+    "reproduced_value": null,
+    "message": "no code was run"
+  },
+  "crosscheck": {
+    "agree": null,
+    "sql_value": null,
+    "message": "no SQL implementation was run"
+  },
+  "confidence": "high"
+}

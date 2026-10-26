@@ -1,0 +1,35 @@
+{
+  "id": "A012",
+  "question": "which is the most sold product in 2025",
+  "status": "refused",
+  "answer_value": null,
+  "unit": null,
+  "answer_text": "I can't determine this from the data: the question does not match any supported analysis (no supported analysis matches the wording). To make this answerable: Rephrase as one of the supported questions (revenue, order counts, average order value, customers, rankings, growth, weights, payments, finance reconciliation).",
+  "reason_code": "UNSUPPORTED_QUESTION",
+  "remedy": "Rephrase as one of the supported questions (revenue, order counts, average order value, customers, rankings, growth, weights, payments, finance reconciliation).",
+  "clarification_options": [],
+  "conditional_answers": [],
+  "alternatives": [],
+  "assumptions": [],
+  "data_quality_notes": [],
+  "health": [],
+  "caveats": {},
+  "evidence": {
+    "tables": [],
+    "rows_used": 0,
+    "filters": "none"
+  },
+  "code_path": null,
+  "sql_code_path": null,
+  "verification": {
+    "verified": null,
+    "reproduced_value": null,
+    "message": "no code was run"
+  },
+  "crosscheck": {
+    "agree": null,
+    "sql_value": null,
+    "message": "no SQL implementation was run"
+  },
+  "confidence": "high"
+}

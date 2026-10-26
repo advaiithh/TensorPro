@@ -1,0 +1,98 @@
+{
+  "id": "Q038",
+  "question": "What was the total revenue in March?",
+  "status": "needs_clarification",
+  "answer_value": null,
+  "unit": null,
+  "answer_text": "I need a clarification before answering: the question names a month or quarter without a year, and the data covers 2024 and 2025 (available years are 2024, 2025). Add the year, for example 'March 2025'. Options: 2024, 2025. Verified answers for each interpretation: assuming the year 2024: 111,515.15 USD (The missing year is taken as 2024.) | assuming the year 2025: 81,136.10 USD (The missing year is taken as 2025.)",
+  "reason_code": "AMBIGUOUS_YEAR",
+  "remedy": "Add the year, for example 'March 2025'.",
+  "clarification_options": [
+    "2024",
+    "2025"
+  ],
+  "conditional_answers": [
+    {
+      "label": "assuming the year 2024",
+      "assumption": "The missing year is taken as 2024.",
+      "value": 111515.15,
+      "unit": "USD",
+      "code_path": "ui_runs/live/answers/Q038_c1.py",
+      "verified": true
+    },
+    {
+      "label": "assuming the year 2025",
+      "assumption": "The missing year is taken as 2025.",
+      "value": 81136.1,
+      "unit": "USD",
+      "code_path": "ui_runs/live/answers/Q038_c2.py",
+      "verified": true
+    }
+  ],
+  "alternatives": [],
+  "assumptions": [],
+  "data_quality_notes": [],
+  "health": [
+    {
+      "issue": "ambiguous_dates",
+      "count": 524,
+      "severity": "high",
+      "how_handled": "rule 3: parsed by source_system (US_SHOP MM/DD, EU_SHOP DD/MM)"
+    },
+    {
+      "issue": "duplicate_order_rows",
+      "count": 55,
+      "severity": "high",
+      "how_handled": "rule 1: deduplicate by order_id, keep the first occurrence"
+    },
+    {
+      "issue": "finance_conflicts",
+      "count": 3,
+      "severity": "high",
+      "how_handled": "rule 5: answers follow the order data; finance numbers are reported side by side"
+    },
+    {
+      "issue": "missing_fx_months",
+      "count": 2,
+      "severity": "high",
+      "how_handled": "rule 6: carry forward the latest earlier month rate"
+    },
+    {
+      "issue": "mixed_currencies",
+      "count": 916,
+      "severity": "high",
+      "how_handled": "rule 5/6/10: converted to USD with the monthly fx rate"
+    },
+    {
+      "issue": "missing_unit_price",
+      "count": 36,
+      "severity": "medium",
+      "how_handled": "rule 4: USD prices filled from products.list_price_usd"
+    },
+    {
+      "issue": "non_normalized_status",
+      "count": 37,
+      "severity": "medium",
+      "how_handled": "rule 2: status is normalized with strip().lower()"
+    }
+  ],
+  "caveats": {},
+  "evidence": {
+    "tables": [],
+    "rows_used": 0,
+    "filters": "none"
+  },
+  "code_path": null,
+  "sql_code_path": null,
+  "verification": {
+    "verified": true,
+    "reproduced_value": null,
+    "message": "all conditional scripts re-ran in fresh processes and reproduced their values"
+  },
+  "crosscheck": {
+    "agree": null,
+    "sql_value": null,
+    "message": "no SQL implementation was run"
+  },
+  "confidence": "medium"
+}

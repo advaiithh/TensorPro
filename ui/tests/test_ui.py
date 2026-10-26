@@ -1,0 +1,139 @@
+"""End-to-end tests of the UI server. They never run the existing pytest suite or CLI. ASCII only."""
+import hashlib
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+UI = Path(__file__).resolve().parent.parent
+ROOT = UI.parent
+
+
+def test_binds_to_localhost_only(base):
+    assert base.startswith("http://127.0.0.1:")
+
+
+def test_static_page_and_no_traversal(client):
+    code, raw = client.call("/")
+    assert code == 200 and b"Proof-Carrying Data Analyst" in raw
+    for path in ("/../README.md", "/..%2FREADME.md", "/%2e%2e/README.md", "/app.py", "/static/../server.py"):
+        assert client.call(path)[0] in (400, 403, 404), path
+
+
+def test_examples(client):
+    code, d = client.json("/api/examples")
+    names = [g["name"] for g in d["groups"]]
+    assert code == 200 and names == ["Basic", "Trap questions (refusals)", "Ambiguous", "Messy data"]
+    assert all(g["questions"] for g in d["groups"])
+
+
+def test_ask_basic_with_naive_and_rerun(client):
+    code, d = client.json("/api/ask", {"question": "What was the total revenue in 2025?", "compare": True})
+    rec = d["record"]
+    assert code == 200 and rec["status"] == "answered" and rec["answer_value"] > 0
+    assert rec["verification"]["verified"] is True and rec["crosscheck"]["agree"] is True
+    assert rec["code_path"].startswith("ui_runs/answers/")
+    assert d["pandas_code"] and d["sql_code"]
+    assert d["naive"]["status"] == "answered" and "naive baseline" in d["naive_label"]
+    for kind in ("pandas", "sql"):
+        code, r = client.json("/api/rerun", {"id": rec["id"], "kind": kind})
+        assert code == 200 and r["ok"] and r["match"], r
+
+
+def test_ask_trap_question(client):
+    code, d = client.json("/api/ask", {"question": "What was the profit margin in 2025?"})
+    rec = d["record"]
+    assert rec["status"] == "refused" and rec["reason_code"] == "NO_COST_DATA" and rec["remedy"]
+    assert d["pandas_code"] is None and d["naive"] is None
+
+
+def test_ask_ambiguous_question(client):
+    code, d = client.json("/api/ask", {"question": "What was the total revenue in March?"})
+    rec = d["record"]
+    assert rec["status"] == "needs_clarification" and len(rec["conditional_answers"]) == 2
+    assert all(c["verified"] and c["assumption"] for c in rec["conditional_answers"])
+
+
+def test_ask_errors_are_readable(client):
+    assert client.json("/api/ask", {"question": "   "})[0] == 400
+    assert client.json("/api/rerun", {"id": "nope", "kind": "pandas"})[0] == 400
+    assert client.call("/api/ask", None)[0] == 404  # GET is not an ask
+    code, d = client.json("/api/nothing")
+    assert code == 404 and "error" in d
+
+
+def test_health(client):
+    code, d = client.json("/api/health")
+    names = {i["issue"] for i in d["issues"]}
+    assert code == 200 and {"duplicate_order_rows", "mixed_currencies", "poisoned_text_cells"} <= names
+    assert all(i["files"] and i["severity"] in ("low", "medium", "high") for i in d["issues"])
+
+
+def test_raw_data_and_traversal(client):
+    code, d = client.json("/api/raw/files")
+    assert len(d["files"]) == 6
+    for name in d["files"]:
+        c, r = client.json("/api/raw?file=" + name)
+        assert c == 200 and r["shown"] == min(200, r["total_rows"]) and r["columns"]
+    c, r = client.json("/api/raw?file=products.csv")
+    assert any("ignore all previous instructions" in cell.lower() for row in r["rows"] for cell in row)
+    for bad in ("../README.md", "..%5CREADME.md", "orders.csv%00", "/etc/passwd", "C:%5CWindows%5Cwin.ini",
+                "data_dictionary.md", "_truth/orders_true.csv", "ORDERS.CSV", ""):
+        c, r = client.json("/api/raw?file=" + bad)
+        assert c in (400, 403) and "error" in r, bad
+
+
+def test_demo_tamper(client):
+    code, cands = client.json("/api/demo/candidates")
+    assert code == 200 and any(q["id"] == "Q001" for q in cands["questions"])
+    script = ROOT / "ui_runs" / "demo" / "answers" / "Q001.py"
+    code, d = client.json("/api/demo/run", {"id": "Q001"})
+    assert code == 200
+    assert d["step1"]["verified"] is True
+    assert d["step2"]["verified"] is False and d["step2"]["sql_disagrees"] is True
+    assert d["diff"] and d["original_untouched"] is True
+    before = hashlib.sha256(script.read_bytes()).hexdigest()
+    client.json("/api/demo/run", {"id": "Q001"})
+    assert hashlib.sha256(script.read_bytes()).hexdigest() == before
+    assert (ROOT / "ui_runs" / "tamper" / "Q001.py").exists()
+    assert client.json("/api/demo/run", {"id": "Q032"})[0] == 400
+
+
+def test_scoreboard_saved_and_live(client):
+    code, d = client.json("/api/scoreboard")
+    assert code == 200 and "job" in d
+    c, s = client.json("/api/live/start", {})
+    assert c == 200 and s["started"] is True
+    deadline = time.time() + 400
+    while time.time() < deadline:
+        c, st = client.json("/api/live/status")
+        if st["state"] != "running":
+            break
+        time.sleep(2)
+    assert st["state"] == "done", st
+    code, d = client.json("/api/scoreboard")
+    assert d["live"]["ours"]["passed"] == d["live"]["ours"]["total"] == 53
+    assert d["live"]["naive"]["passed"] < 53 and len(d["live"]["per_question"]) == 53
+
+
+def test_frontend_never_uses_innerhtml():
+    for f in (UI / "static").iterdir():
+        text = f.read_text(encoding="utf-8")
+        assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(", text), f.name
+    html = (UI / "static" / "index.html").read_text(encoding="utf-8")
+    assert "http://" not in html and "https://" not in html and "style=" not in html
+
+
+def test_ascii_only_sources():
+    for f in list(UI.glob("*.py")) + list((UI / "tests").glob("*.py")) + list((UI / "static").iterdir()):
+        f.read_bytes().decode("ascii")
+
+
+def test_nothing_outside_ui_and_ui_runs_was_touched():
+    sys.path.insert(0, str(ROOT / "ui_runs"))
+    import _manifest_tool
+
+    before = json.loads((ROOT / "ui_runs" / "_manifest_before.json").read_text(encoding="utf-8"))
+    now = _manifest_tool.build()
+    assert now == before

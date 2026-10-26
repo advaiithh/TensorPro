@@ -1,0 +1,57 @@
+{
+  "id": "Q012",
+  "question": "How many customers are in Germany?",
+  "status": "answered",
+  "answer_value": 11,
+  "unit": "customers",
+  "answer_text": "There are 11 registered customers in the whole data range (2024-01 to 2025-12) (country Germany).",
+  "reason_code": null,
+  "remedy": null,
+  "clarification_options": [],
+  "conditional_answers": [],
+  "alternatives": [],
+  "assumptions": [
+    "Orders are distinct order_ids after removing duplicate rows (rules 1 and 7)",
+    "Customers are registered customers after removing duplicate rows, whether or not they ordered (rule 13)"
+  ],
+  "data_quality_notes": [
+    "55 duplicate order rows removed (rule 1)",
+    "37 status values normalized with strip().lower() (rule 2)",
+    "4 duplicate customer rows removed (rule 8)",
+    "20 product weights converted from lb to kg (rule 9)",
+    "FX rate missing for 2024-08, 2025-05; carried forward the latest earlier month (rule 6)",
+    "36 missing USD unit prices filled from list_price_usd (rule 4)",
+    "18 orders have no customer_id; country and segment set to Unknown (rule 8)"
+  ],
+  "health": [
+    {
+      "issue": "duplicate_customer_rows",
+      "count": 4,
+      "severity": "medium",
+      "how_handled": "rule 8/13: deduplicate customers by customer_id"
+    }
+  ],
+  "caveats": {
+    "rows_in_scope": 11
+  },
+  "evidence": {
+    "tables": [
+      "customers.csv"
+    ],
+    "rows_used": 11,
+    "filters": "{\"country\": \"DE\"}"
+  },
+  "code_path": "ui_runs/live/answers/Q012.py",
+  "sql_code_path": "ui_runs/live/answers/Q012_sql.py",
+  "verification": {
+    "verified": true,
+    "reproduced_value": 11,
+    "message": "re-ran 1 script(s) in fresh processes; all values reproduced"
+  },
+  "crosscheck": {
+    "agree": true,
+    "sql_value": 11,
+    "message": "pandas and SQL implementations agree"
+  },
+  "confidence": "high"
+}

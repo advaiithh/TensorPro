@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proof-Carrying Data Analyst</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <h1>Proof-Carrying Data Analyst</h1>
+  <p class="sub">Every number ships with code that re-runs. If it cannot be proven, it says so.</p>
+  <nav role="tablist" aria-label="Sections" id="tabs">
+    <button role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true">Ask</button>
+    <button role="tab" id="tab-health" aria-controls="panel-health" aria-selected="false" tabindex="-1">Data health</button>
+    <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Raw data</button>
+    <button role="tab" id="tab-score" aria-controls="panel-score" aria-selected="false" tabindex="-1">Scoreboard</button>
+    <button role="tab" id="tab-demo" aria-controls="panel-demo" aria-selected="false" tabindex="-1">Verifier demo</button>
+  </nav>
+</header>
+<div id="banner" class="banner" role="alert" hidden></div>
+<main id="main">
+  <section id="panel-ask" role="tabpanel" aria-labelledby="tab-ask">
+    <div class="ask-grid">
+      <div>
+        <label for="q" class="big-label">Ask a question about the data</label>
+        <textarea id="q" rows="3" maxlength="500" placeholder="For example: What was the total revenue in 2025?"></textarea>
+        <div class="row">
+          <button id="ask-btn" class="primary">Ask</button>
+          <label class="switch"><input type="checkbox" id="compare" role="switch"> <span>Compare with naive agent</span></label>
+          <span id="spinner" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="spin-text" role="status"></span></span>
+        </div>
+        <div id="result" aria-live="polite"></div>
+      </div>
+      <aside>
+        <h2 class="small-h">Examples</h2>
+        <div id="examples"></div>
+        <h2 class="small-h">History (this session)</h2>
+        <ol id="history" class="history"><li class="muted">Nothing asked yet.</li></ol>
+      </aside>
+    </div>
+  </section>
+
+  <section id="panel-health" role="tabpanel" aria-labelledby="tab-health" hidden>
+    <h2>Data health report</h2>
+    <p class="muted">What the profiler found in the raw files, and how each problem is handled before any answer is computed.</p>
+    <div id="health-body" class="table-wrap"></div>
+  </section>
+
+  <section id="panel-raw" role="tabpanel" aria-labelledby="tab-raw" hidden>
+    <h2>Raw data</h2>
+    <div class="row">
+      <label for="raw-file">File</label>
+      <select id="raw-file"></select>
+      <span id="raw-info" class="muted"></span>
+    </div>
+    <div id="raw-note" class="note" hidden></div>
+    <div id="raw-body" class="table-wrap"></div>
+  </section>
+
+  <section id="panel-score" role="tabpanel" aria-labelledby="tab-score" hidden>
+    <h2>Scoreboard</h2>
+    <div class="row">
+      <button id="live-btn" class="primary">Re-run live</button>
+      <span id="live-info" class="muted"></span>
+    </div>
+    <div id="progress-wrap" hidden><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progress"><div id="progress-bar"></div></div></div>
+    <div id="score-body"></div>
+  </section>
+
+  <section id="panel-demo" role="tabpanel" aria-labelledby="tab-demo" hidden>
+    <h2>Verifier demo</h2>
+    <p class="muted">Pick an answered question. The verifier re-runs its script and the number reproduces. Then a copy of the script is tampered with and the verifier catches the mismatch. The original script is never touched.</p>
+    <div class="row">
+      <label for="demo-q">Question</label>
+      <select id="demo-q"></select>
+      <button id="demo-btn" class="primary">Run demo</button>
+      <span id="demo-spin" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="demo-spin-text" role="status"></span></span>
+    </div>
+    <div id="demo-body"></div>
+  </section>
+</main>
+<footer class="foot">Local only (127.0.0.1). Works offline. Data text is shown as plain text, never executed.</footer>
+<script src="app.js"></script>
+</body>
+</html>

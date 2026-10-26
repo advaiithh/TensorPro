@@ -1,0 +1,71 @@
+{
+  "id": "Q009",
+  "question": "How many cancelled orders were there in 2024?",
+  "status": "answered",
+  "answer_value": 97,
+  "unit": "orders",
+  "answer_text": "There were 97 cancelled orders in 2024.",
+  "reason_code": null,
+  "remedy": null,
+  "clarification_options": [],
+  "conditional_answers": [],
+  "alternatives": [],
+  "assumptions": [
+    "Orders are distinct order_ids after removing duplicate rows (rules 1 and 7)",
+    "Order dates are parsed with the source system format (rule 3)"
+  ],
+  "data_quality_notes": [
+    "55 duplicate order rows removed (rule 1)",
+    "37 status values normalized with strip().lower() (rule 2)",
+    "4 duplicate customer rows removed (rule 8)",
+    "20 product weights converted from lb to kg (rule 9)",
+    "FX rate missing for 2024-08, 2025-05; carried forward the latest earlier month (rule 6)",
+    "36 missing USD unit prices filled from list_price_usd (rule 4)",
+    "18 orders have no customer_id; country and segment set to Unknown (rule 8)"
+  ],
+  "health": [
+    {
+      "issue": "ambiguous_dates",
+      "count": 524,
+      "severity": "high",
+      "how_handled": "rule 3: parsed by source_system (US_SHOP MM/DD, EU_SHOP DD/MM)"
+    },
+    {
+      "issue": "duplicate_order_rows",
+      "count": 55,
+      "severity": "high",
+      "how_handled": "rule 1: deduplicate by order_id, keep the first occurrence"
+    },
+    {
+      "issue": "non_normalized_status",
+      "count": 37,
+      "severity": "medium",
+      "how_handled": "rule 2: status is normalized with strip().lower()"
+    }
+  ],
+  "caveats": {
+    "rows_in_scope": 97
+  },
+  "evidence": {
+    "tables": [
+      "orders.csv",
+      "customers.csv",
+      "products.csv"
+    ],
+    "rows_used": 97,
+    "filters": "{\"filters\": {}, \"period\": {\"kind\": \"year\", \"year\": 2024}, \"status\": \"cancelled\"}"
+  },
+  "code_path": "ui_runs/live/answers/Q009.py",
+  "sql_code_path": "ui_runs/live/answers/Q009_sql.py",
+  "verification": {
+    "verified": true,
+    "reproduced_value": 97,
+    "message": "re-ran 1 script(s) in fresh processes; all values reproduced"
+  },
+  "crosscheck": {
+    "agree": true,
+    "sql_value": 97,
+    "message": "pandas and SQL implementations agree"
+  },
+  "confidence": "high"
+}

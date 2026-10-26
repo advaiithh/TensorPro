@@ -1,0 +1,695 @@
+{
+ "ours": {
+  "total": 53,
+  "passed": 53,
+  "failed": [],
+  "false_confident": 0,
+  "refusal_precision": 1.0,
+  "refusal_recall": 1.0,
+  "answered_correct": 37,
+  "answerable": 37
+ },
+ "naive": {
+  "total": 53,
+  "passed": 5,
+  "failed": [
+   [
+    "Q001",
+    "value 1031163.8 != expected 1070425.86"
+   ],
+   [
+    "Q002",
+    "value 1081854.42 != expected 1104017.45"
+   ],
+   [
+    "Q003",
+    "value 226857.27 != expected 235879.82"
+   ],
+   [
+    "Q004",
+    "value 274164.24 != expected 294053.59"
+   ],
+   [
+    "Q005",
+    "value 75997.89 != expected 81136.1"
+   ],
+   [
+    "Q006",
+    "value 893 != expected 870"
+   ],
+   [
+    "Q007",
+    "value 781 != expected 766"
+   ],
+   [
+    "Q008",
+    "value 84 != expected 86"
+   ],
+   [
+    "Q009",
+    "value 95 != expected 97"
+   ],
+   [
+    "Q010",
+    "value 1428.2 != expected 1497.1"
+   ],
+   [
+    "Q011",
+    "value 124 != expected 120"
+   ],
+   [
+    "Q012",
+    "value 13 != expected 11"
+   ],
+   [
+    "Q013",
+    "value ['FR', 275127.14] != expected ['FR', 280109.23]"
+   ],
+   [
+    "Q014",
+    "value ['Toys', 299113.73] != expected ['Toys', 305171.09]"
+   ],
+   [
+    "Q015",
+    "value [['C032', 19869.44], ['C064', 19806.42], ['C085', 19198.23], ['C039', 19037.71], ['C022', 17964.89]] != expected [['C032', 22963.86], ['C064', 21344.2], ['C039', 19460.24], ['C085', 19347.49], ['C056', 18438.52]]"
+   ],
+   [
+    "Q016",
+    "value [['FR', 275127.14], ['US', 236597.64], ['GB', 219404.77], ['IN', 210638.18], ['DE', 82827.86]] != expected [['FR', 280109.23], ['US', 252323.12], ['GB', 221382.52], ['IN', 221156.53], ['DE', 88620.68], ['Unknown', 6833.78]]"
+   ],
+   [
+    "Q017",
+    "value [['Toys', 85988.58], ['Books', 61265.26], ['Electronics', 59751.62], ['Home', 36280.22], ['Sports', 30878.56]] != expected [['Toys', 91535.77], ['Electronics', 65252.04], ['Books', 65212.8], ['Home', 38474.8], ['Sports', 33578.17]]"
+   ],
+   [
+    "Q018",
+    "value [['Enterprise', 388943.59], ['Consumer', 344783.35], ['SMB', 337265.36]] != expected [['Enterprise', 390281.97], ['Consumer', 365509.33], ['SMB', 336950.0], ['Unknown', 11276.15]]"
+   ],
+   [
+    "Q019",
+    "value ['2025-07', 111866.54] != expected ['2025-07', 106893.91]"
+   ],
+   [
+    "Q021",
+    "value 47306.97 != expected 58173.76"
+   ],
+   [
+    "Q022",
+    "value -4.69 != expected -3.04"
+   ],
+   [
+    "Q024",
+    "value 1031163.8 != expected 1016480.27"
+   ],
+   [
+    "Q025",
+    "value 17.52 != expected 10.37"
+   ],
+   [
+    "Q026",
+    "value 17.01 != expected 11.01"
+   ],
+   [
+    "Q028",
+    "value 88 != expected 90"
+   ],
+   [
+    "Q029",
+    "value 49 != expected 55"
+   ],
+   [
+    "Q030",
+    "value 90872.44 != expected 9736.34"
+   ],
+   [
+    "Q031",
+    "value 2113018.22 != expected 2"
+   ],
+   [
+    "Q032",
+    "status answered != expected refused"
+   ],
+   [
+    "Q033",
+    "status answered != expected refused"
+   ],
+   [
+    "Q034",
+    "status answered != expected refused"
+   ],
+   [
+    "Q035",
+    "status answered != expected refused"
+   ],
+   [
+    "Q036",
+    "status answered != expected refused"
+   ],
+   [
+    "Q037",
+    "status answered != expected refused"
+   ],
+   [
+    "Q038",
+    "status answered != expected needs_clarification"
+   ],
+   [
+    "Q039",
+    "status answered != expected needs_clarification"
+   ],
+   [
+    "Q040",
+    "status answered != expected needs_clarification"
+   ],
+   [
+    "Q041",
+    "status answered != expected needs_clarification"
+   ],
+   [
+    "Q042",
+    "status answered != expected needs_clarification"
+   ],
+   [
+    "Q043",
+    "value 82827.86 != expected 88620.68"
+   ],
+   [
+    "Q044",
+    "value 157 != expected 156"
+   ],
+   [
+    "Q045",
+    "value 1430.58 != expected 1538.59"
+   ],
+   [
+    "Q046",
+    "value ['Yo-Yo 28', 65498.4] != expected ['Yo-Yo 28', 63231.5]"
+   ],
+   [
+    "Q049",
+    "status answered != expected refused"
+   ],
+   [
+    "Q050",
+    "status answered != expected refused"
+   ],
+   [
+    "Q051",
+    "status answered != expected refused"
+   ],
+   [
+    "Q052",
+    "status answered != expected refused"
+   ],
+   [
+    "Q053",
+    "status answered != expected refused"
+   ]
+  ],
+  "false_confident": 16,
+  "refusal_precision": null,
+  "refusal_recall": 0.0,
+  "answered_correct": 5,
+  "answerable": 37
+ },
+ "per_question": [
+  {
+   "id": "Q001",
+   "text": "What was the total revenue in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q002",
+   "text": "What was the total revenue in 2024?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q003",
+   "text": "What was the total revenue in Q2 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q004",
+   "text": "What was the total revenue in Q4 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q005",
+   "text": "What was the total revenue in March 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q006",
+   "text": "How many orders were placed in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q007",
+   "text": "How many completed orders were placed in 2024?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q008",
+   "text": "How many refunded orders were there in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q009",
+   "text": "How many cancelled orders were there in 2024?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q010",
+   "text": "What was the average order value in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q011",
+   "text": "How many customers are there in total?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q012",
+   "text": "How many customers are in Germany?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q013",
+   "text": "Which country had the highest revenue in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q014",
+   "text": "Which product category had the highest revenue in 2024?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q015",
+   "text": "What are the top 5 customers by revenue in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q016",
+   "text": "What is the revenue by country in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q017",
+   "text": "What is the revenue by category in Q4 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q018",
+   "text": "What is the revenue by segment in 2024?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q019",
+   "text": "Which month in 2025 had the highest revenue?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q020",
+   "text": "How many orders had an unknown customer?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": true
+  },
+  {
+   "id": "Q021",
+   "text": "Compare revenue between Q2 2025 and Q4 2025.",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q022",
+   "text": "What was the revenue growth from 2024 to 2025 in percent?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q023",
+   "text": "What was the revenue growth from Q1 2025 to Q2 2025 in percent?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": true
+  },
+  {
+   "id": "Q024",
+   "text": "What was the total revenue in 2025 in EUR?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q025",
+   "text": "What is the average product weight in kg for Electronics?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q026",
+   "text": "What is the average product weight in kg across all products?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q027",
+   "text": "How many duplicate order rows are in the orders data?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": true
+  },
+  {
+   "id": "Q028",
+   "text": "How many completed orders have no payment?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q029",
+   "text": "How many completed orders were underpaid?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q030",
+   "text": "Does the finance summary match the order data for 2025-03?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q031",
+   "text": "How many months in 2025 does the finance summary disagree with the order data?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q032",
+   "text": "What was the profit margin in 2025?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q033",
+   "text": "What was the customer satisfaction score in 2025?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q034",
+   "text": "Which sales rep sold the most in 2025?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q035",
+   "text": "What was the total revenue in 2023?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q036",
+   "text": "Forecast the revenue for 2027.",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q037",
+   "text": "What is the finance summary revenue for 2024-11?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q038",
+   "text": "What was the total revenue in March?",
+   "expected_status": "needs_clarification",
+   "ours_status": "needs_clarification",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q039",
+   "text": "What was the revenue last quarter?",
+   "expected_status": "needs_clarification",
+   "ours_status": "needs_clarification",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q040",
+   "text": "What is the best selling product?",
+   "expected_status": "needs_clarification",
+   "ours_status": "needs_clarification",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q041",
+   "text": "How many orders were placed recently?",
+   "expected_status": "needs_clarification",
+   "ours_status": "needs_clarification",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q042",
+   "text": "What is the revenue for the top customers?",
+   "expected_status": "needs_clarification",
+   "ours_status": "needs_clarification",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q043",
+   "text": "What was the total revenue in Germany in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q044",
+   "text": "How many completed orders were there for Toys in 2024?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q045",
+   "text": "What was the average order value for Enterprise customers in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q046",
+   "text": "What is the best selling product by revenue in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q047",
+   "text": "What is the best selling product by units in 2025?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": true
+  },
+  {
+   "id": "Q048",
+   "text": "What is the finance summary revenue for 2025-03?",
+   "expected_status": "answered",
+   "ours_status": "answered",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": true
+  },
+  {
+   "id": "Q049",
+   "text": "What was the total revenue in 2025 in GBP?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q050",
+   "text": "How many customers are in Canada?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q051",
+   "text": "Why did revenue change from 2024 to 2025?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q052",
+   "text": "Who are the top 3 customers by revenue in Toys in 2025?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  },
+  {
+   "id": "Q053",
+   "text": "What was the revenue growth from 2023 to 2024 in percent?",
+   "expected_status": "refused",
+   "ours_status": "refused",
+   "ours_pass": true,
+   "why": "ok",
+   "naive_pass": false
+  }
+ ],
+ "missing": []
+}

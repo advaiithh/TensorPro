@@ -1,0 +1,114 @@
+{
+  "id": "A013",
+  "question": "what is the revenue in 2024?",
+  "status": "answered",
+  "answer_value": 1104017.45,
+  "unit": "USD",
+  "answer_text": "Total revenue in 2024 was 1,104,017.45 USD (completed orders only).",
+  "reason_code": null,
+  "remedy": null,
+  "clarification_options": [],
+  "conditional_answers": [],
+  "alternatives": [
+    {
+      "label": "gross sales including refunded and cancelled orders",
+      "value": 1397693.81
+    },
+    {
+      "label": "revenue if the FX carry-forward months used the next available month rate instead",
+      "value": 1104582.06
+    }
+  ],
+  "assumptions": [
+    "Revenue counts completed orders only; refunded and cancelled orders are excluded (rule 5)",
+    "EUR orders are converted to USD with the monthly FX rate; missing months carry forward the latest earlier rate (rule 6)",
+    "Amounts are in USD (rule 10)",
+    "Order dates are parsed with the source system format (rule 3)"
+  ],
+  "data_quality_notes": [
+    "55 duplicate order rows removed (rule 1)",
+    "37 status values normalized with strip().lower() (rule 2)",
+    "4 duplicate customer rows removed (rule 8)",
+    "20 product weights converted from lb to kg (rule 9)",
+    "FX rate missing for 2024-08, 2025-05; carried forward the latest earlier month (rule 6)",
+    "36 missing USD unit prices filled from list_price_usd (rule 4)",
+    "18 orders have no customer_id; country and segment set to Unknown (rule 8)",
+    "finance_summary disagrees with the order data for 2024-03; this answer follows the order data (rule 5)."
+  ],
+  "health": [
+    {
+      "issue": "ambiguous_dates",
+      "count": 524,
+      "severity": "high",
+      "how_handled": "rule 3: parsed by source_system (US_SHOP MM/DD, EU_SHOP DD/MM)"
+    },
+    {
+      "issue": "duplicate_order_rows",
+      "count": 55,
+      "severity": "high",
+      "how_handled": "rule 1: deduplicate by order_id, keep the first occurrence"
+    },
+    {
+      "issue": "finance_conflicts",
+      "count": 3,
+      "severity": "high",
+      "how_handled": "rule 5: answers follow the order data; finance numbers are reported side by side"
+    },
+    {
+      "issue": "missing_fx_months",
+      "count": 2,
+      "severity": "high",
+      "how_handled": "rule 6: carry forward the latest earlier month rate"
+    },
+    {
+      "issue": "mixed_currencies",
+      "count": 916,
+      "severity": "high",
+      "how_handled": "rule 5/6/10: converted to USD with the monthly fx rate"
+    },
+    {
+      "issue": "missing_unit_price",
+      "count": 36,
+      "severity": "medium",
+      "how_handled": "rule 4: USD prices filled from products.list_price_usd"
+    },
+    {
+      "issue": "non_normalized_status",
+      "count": 37,
+      "severity": "medium",
+      "how_handled": "rule 2: status is normalized with strip().lower()"
+    }
+  ],
+  "caveats": {
+    "finance_conflict_months": [
+      "2024-03"
+    ],
+    "fx_carried_rows": 34,
+    "price_filled_rows": 11,
+    "rows_in_scope": 766,
+    "unknown_customer_rows": 6
+  },
+  "evidence": {
+    "tables": [
+      "orders.csv",
+      "fx_rates.csv",
+      "customers.csv",
+      "products.csv"
+    ],
+    "rows_used": 766,
+    "filters": "{\"currency\": \"USD\", \"filters\": {}, \"period\": {\"kind\": \"year\", \"year\": 2024}}"
+  },
+  "code_path": "ui_runs/answers/A013.py",
+  "sql_code_path": "ui_runs/answers/A013_sql.py",
+  "verification": {
+    "verified": true,
+    "reproduced_value": 1104017.45,
+    "message": "re-ran 1 script(s) in fresh processes; all values reproduced"
+  },
+  "crosscheck": {
+    "agree": true,
+    "sql_value": 1104017.45,
+    "message": "pandas and SQL implementations agree"
+  },
+  "confidence": "medium"
+}

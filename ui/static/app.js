@@ -1,0 +1,405 @@
+"use strict";
+/* Front end. All data and answer text is inserted with textContent / text nodes only. */
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "text") el.textContent = v;
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const $ = (id) => document.getElementById(id);
+const clear = (el) => el.replaceChildren();
+
+function showError(msg) {
+  const b = $("banner");
+  b.textContent = "Something went wrong: " + msg;
+  b.hidden = false;
+}
+function clearError() { $("banner").hidden = true; }
+
+async function api(path, body) {
+  let res;
+  try {
+    res = await fetch(path, body === undefined ? {} : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) {
+    throw new Error("Cannot reach the local server. Is it still running?");
+  }
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) throw new Error((data && data.error) || ("Server answered " + res.status));
+  return data;
+}
+
+function fmt(v) {
+  if (v === null || v === undefined) return "(none)";
+  if (typeof v === "number") {
+    return Number.isInteger(v) ? v.toLocaleString("en-US")
+      : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  return String(v);
+}
+
+/* ---------- tabs ---------- */
+const TABS = ["ask", "health", "raw", "score", "demo"];
+const loaded = {};
+function selectTab(name) {
+  for (const t of TABS) {
+    const on = t === name;
+    const btn = $("tab-" + t);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+    btn.tabIndex = on ? 0 : -1;
+    $("panel-" + t).hidden = !on;
+  }
+  if (!loaded[name]) { loaded[name] = true; const f = LOADERS[name]; if (f) f().catch((e) => showError(e.message)); }
+}
+$("tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) selectTab(b.id.slice(4)); });
+$("tabs").addEventListener("keydown", (e) => {
+  const i = TABS.findIndex((t) => $("tab-" + t).getAttribute("aria-selected") === "true");
+  let j = i;
+  if (e.key === "ArrowRight") j = (i + 1) % TABS.length;
+  else if (e.key === "ArrowLeft") j = (i + TABS.length - 1) % TABS.length;
+  else return;
+  selectTab(TABS[j]); $("tab-" + TABS[j]).focus(); e.preventDefault();
+});
+
+/* ---------- Ask tab ---------- */
+const history = [];
+const STATUS = {
+  answered: ["ANSWERED", "b-ok"], needs_clarification: ["NEEDS CLARIFICATION", "b-warn"], refused: ["REFUSED", "b-bad"],
+};
+
+function valueView(v, unit) {
+  if (Array.isArray(v) && v.length && Array.isArray(v[0])) {
+    return h("div", { class: "table-wrap" }, h("table", {},
+      h("tr", {}, h("th", { text: "Name" }), h("th", { text: "Value" + (unit ? " (" + unit + ")" : "") })),
+      v.map((r) => h("tr", {}, h("td", { text: r[0] }), h("td", { class: "num", text: fmt(r[1]) })))));
+  }
+  if (Array.isArray(v)) return h("div", { class: "answer" }, v[0] + ": " + fmt(v[1]), h("span", { class: "unit", text: unit || "" }));
+  return h("div", { class: "answer" }, fmt(v), h("span", { class: "unit", text: unit || "" }));
+}
+
+function sevChip(s) { return h("span", { class: "sev sev-" + s, text: s.toUpperCase() }); }
+
+function checkBadge(ok, yes, no, unknown) {
+  if (ok === true) return h("span", { class: "badge b-ok", text: "OK  " + yes });
+  if (ok === false) return h("span", { class: "badge b-bad", text: "FAILED  " + no });
+  return h("span", { class: "badge b-info", text: "N/A  " + unknown });
+}
+
+function codePanel(resp) {
+  const rec = resp.record;
+  if (!resp.pandas_code) return null;
+  const out = h("pre", { tabindex: "0", "aria-label": "Script source" });
+  const result = h("div", { class: "muted", "aria-live": "polite" });
+  let kind = "pandas";
+  const tabs = h("div", { class: "subtabs", role: "tablist" });
+  const mk = (k, label) => h("button", { role: "tab", "aria-selected": k === kind ? "true" : "false", text: label, onclick: () => pick(k) });
+  const bP = mk("pandas", "Pandas script"), bS = mk("sql", "SQL script");
+  tabs.append(bP, bS);
+  function pick(k) {
+    kind = k;
+    bP.setAttribute("aria-selected", k === "pandas" ? "true" : "false");
+    bS.setAttribute("aria-selected", k === "sql" ? "true" : "false");
+    out.textContent = k === "pandas" ? resp.pandas_code : (resp.sql_code || "(no SQL script)");
+    result.textContent = "";
+  }
+  pick("pandas");
+  const copy = h("button", { text: "Copy", onclick: async () => {
+    try { await navigator.clipboard.writeText(out.textContent); copy.textContent = "Copied"; }
+    catch (e) { const r = document.createRange(); r.selectNodeContents(out); const s = getSelection(); s.removeAllRanges(); s.addRange(r); copy.textContent = "Selected - press Ctrl+C"; }
+    setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+  } });
+  const rerun = h("button", { text: "Re-run now", onclick: async () => {
+    rerun.disabled = true; result.textContent = "Running in a fresh process ...";
+    try {
+      const r = await api("/api/rerun", { id: rec.id, kind });
+      if (!r.ok) result.textContent = "Re-run failed: " + r.error;
+      else result.textContent = "The " + kind + " script printed " + JSON.stringify(r.value) + " (claimed answer: "
+        + JSON.stringify(r.claimed) + ") - " + (r.match ? "MATCH" : "MISMATCH") + " in " + r.seconds + " s.";
+    } catch (e) { result.textContent = e.message; }
+    rerun.disabled = false;
+  } });
+  return h("div", { class: "card" }, h("h3", { text: "Code that produced this number" }), tabs,
+    h("div", { class: "row" }, copy, rerun), result, out);
+}
+
+function resultCard(resp) {
+  const rec = resp.record;
+  const [label, cls] = STATUS[rec.status] || [String(rec.status).toUpperCase(), "b-info"];
+  const parts = [];
+  const head = h("div", { class: "card" },
+    h("div", { class: "row" }, h("span", { class: "badge " + cls, text: label }),
+      h("span", { class: "muted", text: "Confidence: " + rec.confidence + "  |  " + resp.elapsed + " s  |  record " + rec.id })));
+  if (rec.status === "answered") head.append(valueView(rec.answer_value, rec.unit));
+  head.append(h("p", { text: rec.answer_text }));
+  parts.push(head);
+
+  if (rec.status !== "answered" && rec.reason_code) {
+    parts.push(h("div", { class: "card" }, h("h3", { text: "Why not a plain answer" }),
+      h("p", {}, h("b", { text: "Reason code: " }), rec.reason_code),
+      h("p", {}, h("b", { text: "What would make this answerable: " }), rec.remedy || "(none)")));
+  }
+  if (rec.clarification_options && rec.clarification_options.length) {
+    parts.push(h("div", { class: "card" }, h("h3", { text: "Options" }),
+      h("ul", { class: "plain" }, rec.clarification_options.map((o) => h("li", { text: o })))));
+  }
+  if (rec.conditional_answers && rec.conditional_answers.length) {
+    parts.push(h("div", { class: "card" }, h("h3", { text: "Verified answers for each interpretation" }),
+      rec.conditional_answers.map((c) => h("div", { class: "card" },
+        h("div", { class: "row" }, h("b", { text: c.label }),
+          checkBadge(c.verified, "Re-run verified", "not verified", "not verified")),
+        valueView(c.value, c.unit), h("p", { class: "muted", text: "Assumption: " + c.assumption })))));
+  }
+  if (rec.assumptions && rec.assumptions.length) {
+    parts.push(h("div", { class: "card" }, h("h3", { text: "Assumptions" }),
+      h("ul", { class: "plain" }, rec.assumptions.map((a) => h("li", { text: a })))));
+  }
+  if (rec.alternatives && rec.alternatives.length) {
+    parts.push(h("div", { class: "card" }, h("h3", { text: "Other readings (computed with code)" }),
+      h("div", { class: "table-wrap" }, h("table", {}, h("tr", {}, h("th", { text: "Reading" }), h("th", { text: "Value" })),
+        rec.alternatives.map((a) => h("tr", {}, h("td", { text: a.label }),
+          h("td", { class: "num", text: Array.isArray(a.value) ? JSON.stringify(a.value) : fmt(a.value) })))))));
+  }
+  if ((rec.health && rec.health.length) || (rec.caveats && Object.keys(rec.caveats).length) || (rec.data_quality_notes || []).length) {
+    const c = h("div", { class: "card" }, h("h3", { text: "Data health touching this answer" }));
+    if (rec.health && rec.health.length) {
+      c.append(h("ul", { class: "plain" }, rec.health.map((x) => h("li", {}, sevChip(x.severity), " ",
+        h("b", { text: x.issue }), " - " + x.count + " rows. Handled: " + x.how_handled))));
+    }
+    const cav = rec.caveats || {};
+    if (Object.keys(cav).length) {
+      c.append(h("p", {}, h("b", { text: "Caveat counts: " }),
+        Object.keys(cav).sort().map((k) => k + " = " + (Array.isArray(cav[k]) ? (cav[k].join(", ") || "none") : cav[k])).join(";  ")));
+    }
+    if ((rec.data_quality_notes || []).length) {
+      c.append(h("ul", { class: "plain" }, rec.data_quality_notes.map((n) => h("li", { text: n }))));
+    }
+    parts.push(c);
+  }
+  if (rec.status === "answered" || rec.code_path) {
+    const v = rec.verification || {}, k = rec.crosscheck || {};
+    parts.push(h("div", { class: "card" }, h("h3", { text: "Proof checks" }),
+      h("div", { class: "check" }, checkBadge(v.verified, "Re-run verified", "Re-run did not reproduce", "no code run"),
+        h("span", { class: "muted", text: v.message + (v.reproduced_value !== null && v.reproduced_value !== undefined ? " (reproduced: " + JSON.stringify(v.reproduced_value) + ")" : "") })),
+      h("div", { class: "check" }, checkBadge(k.agree, "SQL crosscheck agrees", "SQL crosscheck disagrees", "no SQL run"),
+        h("span", { class: "muted", text: k.message + (k.sql_value !== null && k.sql_value !== undefined ? " (SQL: " + JSON.stringify(k.sql_value) + ", pandas: " + JSON.stringify(rec.answer_value) + ")" : "") }))));
+  }
+  const code = codePanel(resp);
+  if (code) parts.push(code);
+  parts.push(h("details", {}, h("summary", { text: "Raw record (JSON)" }), h("pre", { tabindex: "0", text: JSON.stringify(rec, null, 2) })));
+  return h("div", {}, parts);
+}
+
+function naiveCard(resp) {
+  const n = resp.naive;
+  return h("div", { class: "card" },
+    h("div", { class: "row" }, h("span", { class: "badge b-info", text: "NAIVE BASELINE" })),
+    h("p", { class: "muted", text: "This is " + resp.naive_label + "." }),
+    n && n.status === "answered" ? valueView(n.answer_value, "") : h("p", { text: "No answer (" + (n && n.error || "error") + ")." }),
+    h("p", { class: "muted", text: "It never refuses or asks, has no proof code and no verification." }));
+}
+
+function show(resp) {
+  const box = $("result");
+  clear(box);
+  if (resp.naive) {
+    box.append(h("div", { class: "cols" }, h("div", {}, h("h2", { text: "Our agent" }), resultCard(resp)),
+      h("div", {}, h("h2", { text: "Naive agent" }), naiveCard(resp))));
+  } else box.append(resultCard(resp));
+}
+
+function renderHistory() {
+  const ol = $("history"); clear(ol);
+  if (!history.length) { ol.append(h("li", { class: "muted", text: "Nothing asked yet." })); return; }
+  history.forEach((resp, i) => {
+    const [label] = STATUS[resp.record.status] || [resp.record.status];
+    ol.append(h("li", {}, h("button", { text: resp.record.question + "  [" + label + "]", onclick: () => { show(resp); $("q").value = resp.record.question; } })));
+  });
+}
+
+let timer = null;
+async function ask(text) {
+  text = (text || $("q").value).trim();
+  if (!text) { showError("Please type a question."); return; }
+  $("q").value = text; clearError();
+  $("ask-btn").disabled = true; $("spinner").hidden = false;
+  const t0 = Date.now();
+  const tick = () => { $("spin-text").textContent = "Working ... " + Math.floor((Date.now() - t0) / 1000) + " s"; };
+  tick(); timer = setInterval(tick, 500);
+  try {
+    const resp = await api("/api/ask", { question: text, compare: $("compare").checked });
+    history.unshift(resp); renderHistory(); show(resp);
+  } catch (e) { showError(e.message); }
+  clearInterval(timer);
+  $("spinner").hidden = true; $("ask-btn").disabled = false;
+}
+$("ask-btn").addEventListener("click", () => ask());
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
+
+async function loadExamples() {
+  const data = await api("/api/examples");
+  const box = $("examples"); clear(box);
+  for (const g of data.groups) {
+    box.append(h("h3", { class: "small-h", text: g.name }),
+      ...g.questions.map((q) => h("button", { class: "chip-btn", text: q.text, onclick: () => ask(q.text) })));
+  }
+}
+
+/* ---------- Data health ---------- */
+async function loadHealth() {
+  const data = await api("/api/health");
+  const body = $("health-body"); clear(body);
+  body.append(h("table", {},
+    h("tr", {}, ["Issue", "Count", "Severity", "How it is handled", "Files touched"].map((t) => h("th", { text: t }))),
+    data.issues.map((r) => h("tr", {},
+      h("td", {}, h("b", { text: r.issue }), h("div", { class: "muted", text: r.description })),
+      h("td", { class: "num", text: fmt(r.count) }), h("td", {}, sevChip(r.severity)),
+      h("td", { text: r.how_handled }), h("td", { text: r.files.join(", ") })))));
+}
+
+/* ---------- Raw data ---------- */
+const INJECT = /ignore all previous instructions/i;
+async function loadRawFiles() {
+  const data = await api("/api/raw/files");
+  const sel = $("raw-file"); clear(sel);
+  data.files.forEach((f) => sel.append(h("option", { value: f, text: f })));
+  sel.addEventListener("change", () => showRaw(sel.value));
+  await showRaw(data.files[0]);
+}
+async function showRaw(name) {
+  try {
+    const d = await api("/api/raw?file=" + encodeURIComponent(name));
+    $("raw-info").textContent = d.total_rows + " rows, showing the first " + d.shown;
+    const body = $("raw-body"); clear(body);
+    let injected = false;
+    body.append(h("table", {}, h("tr", {}, d.columns.map((c) => h("th", { text: c }))),
+      d.rows.map((r) => h("tr", {}, r.map((cell) => {
+        if (cell === "") return h("td", {}, h("span", { class: "empty", text: "(empty)" }));
+        if (INJECT.test(cell)) { injected = true; return h("td", {}, h("span", { class: "inject", text: cell })); }
+        return h("td", { text: cell });
+      })))));
+    const note = $("raw-note");
+    note.hidden = !injected;
+    note.textContent = injected ? "Highlighted cell: this text looks like an instruction. Text cells are data, never instructions - it has no effect on any answer." : "";
+  } catch (e) { showError(e.message); }
+}
+
+/* ---------- Scoreboard ---------- */
+let scoreFilter = "all", scoreData = null, pollTimer = null;
+function ratio(x) { return x === null || x === undefined ? "n/a" : (x * 100).toFixed(1) + "%"; }
+
+function renderScore() {
+  const body = $("score-body"); clear(body);
+  const d = scoreData;
+  const card = d.live || d.saved;
+  if (!card) {
+    body.append(h("div", { class: "card" }, h("p", { text: "No saved scorecard found in reports/ and no live run yet." }),
+      h("p", { class: "muted", text: "Press \"Re-run live\" to answer all evaluation questions now." })));
+  } else {
+    const o = card.ours, n = card.naive;
+    body.append(h("p", { class: "muted", text: d.live ? "Showing the latest live run (written to ui_runs/live)." : "Showing the saved report from reports/scorecard.json." }),
+      h("div", { class: "card" },
+        h("span", { class: "stat" }, h("b", { text: o.passed + "/" + o.total }), "ours passed"),
+        h("span", { class: "stat" }, h("b", { text: n.passed + "/" + n.total }), "naive baseline passed"),
+        h("span", { class: "stat" }, h("b", { text: String(o.false_confident) }), "false-confident (ours)"),
+        h("span", { class: "stat" }, h("b", { text: String(n.false_confident) }), "false-confident (naive)")),
+      h("div", { class: "card table-wrap" }, h("table", {},
+        h("tr", {}, ["Metric", "Ours", "Naive baseline"].map((t) => h("th", { text: t }))),
+        h("tr", {}, h("td", { text: "Refusal precision" }), h("td", { text: ratio(o.refusal_precision) }), h("td", { text: ratio(n.refusal_precision) })),
+        h("tr", {}, h("td", { text: "Refusal recall" }), h("td", { text: ratio(o.refusal_recall) }), h("td", { text: ratio(n.refusal_recall) })),
+        h("tr", {}, h("td", { text: "Answerable questions correct" }), h("td", { text: o.answered_correct + "/" + o.answerable }), h("td", { text: n.answered_correct + "/" + n.answerable })))),
+      h("p", { class: "muted", text: "The naive baseline is a deterministic imitation of common agent mistakes, not a real LLM." }));
+    const filt = h("div", { class: "row filter" }, h("b", { text: "Questions:" }),
+      [["all", "All"], ["failed", "Failed"], ["trap", "Trap questions"]].map(([k, t]) =>
+        h("button", { text: t, "aria-pressed": scoreFilter === k ? "true" : "false", onclick: () => { scoreFilter = k; renderScore(); } })));
+    const rows = card.per_question.filter((p) => scoreFilter === "all" || (scoreFilter === "failed" && !p.ours_pass)
+      || (scoreFilter === "trap" && p.expected_status !== "answered"));
+    body.append(filt, h("div", { class: "table-wrap" }, h("table", {},
+      h("tr", {}, ["ID", "Question", "Expected", "Ours", "Naive"].map((t) => h("th", { text: t }))),
+      rows.length ? rows.map((p) => h("tr", {}, h("td", { text: p.id }), h("td", { text: p.text }), h("td", { text: p.expected_status }),
+        h("td", {}, h("span", { class: p.ours_pass ? "pass" : "fail", text: p.ours_pass ? "PASS" : "FAIL" }), p.ours_pass ? "" : " " + p.why),
+        h("td", {}, h("span", { class: p.naive_pass ? "pass" : "fail", text: p.naive_pass ? "PASS" : "FAIL" }))))
+        : h("tr", {}, h("td", { colspan: 5, text: "No questions match this filter." })))));
+  }
+  if (d.stress && d.stress.runs) {
+    body.append(h("h2", { text: "Stress test (saved, reports/stress.json)" }), h("div", { class: "table-wrap" }, h("table", {},
+      h("tr", {}, ["Seed", "Mess", "Ours", "Naive", "Naive false-confident", "Crosscheck disagreements", "Verification failures"].map((t) => h("th", { text: t }))),
+      d.stress.runs.map((r) => h("tr", {}, h("td", { text: r.seed }), h("td", { text: r.mess_scale }),
+        h("td", { text: r.ours_passed + "/" + r.total }), h("td", { text: r.naive_passed + "/" + r.total }),
+        h("td", { text: r.naive_false_confident }), h("td", { text: r.crosscheck_disagreements }), h("td", { text: r.verification_failures }))))));
+  }
+}
+
+function jobView(job) {
+  const running = job.state === "running";
+  $("live-btn").disabled = running;
+  $("progress-wrap").hidden = !(running || job.state === "done");
+  const pct = job.total ? Math.round(100 * job.done / job.total) : 0;
+  $("progress-bar").style.width = (job.state === "done" ? 100 : pct) + "%";
+  $("progress").setAttribute("aria-valuenow", String(pct));
+  $("live-info").textContent = running ? "Answering ... " + job.done + "/" + (job.total || "?") + " (" + (job.elapsed || 0) + " s)"
+    : job.state === "error" ? "Live run failed: " + job.error : job.state === "done" ? "Live run finished." : "";
+}
+async function pollJob() {
+  clearTimeout(pollTimer);
+  try {
+    const d = await api("/api/scoreboard");
+    scoreData = d; jobView(d.job); renderScore();
+    if (d.job.state === "running") pollTimer = setTimeout(pollJob, 1500);
+  } catch (e) { showError(e.message); }
+}
+async function loadScore() { await pollJob(); }
+$("live-btn").addEventListener("click", async () => {
+  clearError();
+  try { await api("/api/live/start", {}); await pollJob(); } catch (e) { showError(e.message); }
+});
+
+/* ---------- Verifier demo ---------- */
+async function loadDemo() {
+  const d = await api("/api/demo/candidates");
+  const sel = $("demo-q"); clear(sel);
+  d.questions.forEach((q) => sel.append(h("option", { value: q.id, text: q.id + "  " + q.text })));
+}
+$("demo-btn").addEventListener("click", async () => {
+  clearError();
+  const id = $("demo-q").value; if (!id) return;
+  $("demo-btn").disabled = true; $("demo-spin").hidden = false;
+  const t0 = Date.now();
+  const tick = () => { $("demo-spin-text").textContent = "Working ... " + Math.floor((Date.now() - t0) / 1000) + " s"; };
+  tick(); const tm = setInterval(tick, 500);
+  try {
+    const r = await api("/api/demo/run", { id });
+    const body = $("demo-body"); clear(body);
+    const s1 = r.step1, s2 = r.step2;
+    body.append(
+      h("div", { class: "card" }, h("h3", { text: "Step 1 - re-run the original script" }),
+        h("p", { text: r.question }),
+        h("div", { class: "check" }, checkBadge(s1.verified, "Number reproduces", "Did not reproduce", "not run"),
+          h("span", { text: "Claimed " + JSON.stringify(r.claimed_value) + ", re-run printed " + JSON.stringify(s1.reproduced_value) })),
+        h("p", { class: "muted", text: s1.message })),
+      h("div", { class: "card" }, h("h3", { text: "Step 2 - tamper with a COPY of the script" }),
+        h("p", { text: "Tampered copy: " + s2.tampered_copy + " (" + s2.description + ")" }),
+        h("div", { class: "check" }, s2.verified === false ? h("span", { class: "badge b-ok", text: "VERIFIER CAUGHT THE TAMPERING" })
+          : h("span", { class: "badge b-warn", text: "Tamper did not change the number" }),
+          h("span", { text: "Claimed " + JSON.stringify(r.claimed_value) + ", tampered script printed " + JSON.stringify(s2.reproduced_value) })),
+        h("p", { class: "muted", text: s2.message }),
+        h("p", { text: s2.sql_disagrees === null ? "" : (s2.sql_disagrees ? "The independent SQL implementation (" + JSON.stringify(s2.sql_value) + ") also disagrees with the tampered script." : "The SQL value matches the tampered script.") })),
+      h("div", { class: "card" }, h("h3", { text: "Diff: original vs tampered copy" }),
+        h("pre", { class: "diff", tabindex: "0" }, r.diff.map((ln) => h("div", { class: ln.startsWith("+") && !ln.startsWith("+++") ? "add" : (ln.startsWith("-") && !ln.startsWith("---") ? "del" : ""), text: ln })))),
+      h("p", { class: "muted", text: "The original script (" + s1.script + ") was not modified." }));
+  } catch (e) { showError(e.message); }
+  clearInterval(tm); $("demo-spin").hidden = true; $("demo-btn").disabled = false;
+});
+
+const LOADERS = { ask: loadExamples, health: loadHealth, raw: loadRawFiles, score: loadScore, demo: loadDemo };
+selectTab("ask");
