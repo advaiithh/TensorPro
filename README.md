@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Proof-Carrying Data Analyst (HNX26PSI08)
 
 An agent that answers questions about messy, multi-table business data. Every number ships with re-runnable
@@ -94,6 +93,3 @@ each script is self-contained and can be re-run anywhere.
   or any named product.
 - Generic mode is best-effort and relies on candidate agreement; agreement does not prove correctness. It was
   tested only with a mocked client.
-=======
-# Tensor_Pro
->>>>>>> bb40f8b0bf020945242109d4af0bc340f650b59a
