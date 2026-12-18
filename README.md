@@ -87,7 +87,7 @@ not proof, because both follow the same reading.
   imports beyond pandas/numpy, no file or OS access) and hybrid mode has a per-question time budget
   (`PDA_AI_BUDGET_S`, default 300 s).
 - The web UI binds to 127.0.0.1, checks the Host header, and refuses cross-site or non-JSON POSTs.
-- CI: `.github/workflows/tests.yml` runs the test suites and `run_demo.py` on every push.
+- CI: a GitHub Actions workflow (pytest, UI tests, `run_demo.py`) is ready on local branch `audit-fixes-with-ci`; pushing it needs a GitHub token with the `workflow` scope.
 
 ## Layout
 
