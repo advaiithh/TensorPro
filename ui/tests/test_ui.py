@@ -156,3 +156,68 @@ def test_cross_site_and_non_json_posts_are_refused(base):
         except urllib.error.HTTPError as e:
             code = e.code
         assert code == 403, headers
+
+
+# ---------- uploads ----------
+
+def _demo_files():
+    from service import DATA_DIR, RAW_FILES
+
+    return {f: (DATA_DIR / f).read_text(encoding="utf-8") for f in RAW_FILES}
+
+
+def test_upload_valid_files_then_ask_about_them(tmp_path):
+    from service import Service
+
+    s = Service(runs_dir=tmp_path)
+    r = s.upload("Copy of demo", _demo_files())
+    assert r["name"] == "Copy of demo" and r["date_range"][0].startswith("2024") and r["health"]
+    assert r["id"] in [d["id"] for d in s.datasets()["datasets"]]
+    rec = s.ask("How many orders were placed in 2025?", dataset=r["id"])["record"]
+    assert rec["status"] == "answered" and rec["answer_value"] == 870
+    assert (tmp_path / "uploads" / r["id"] / "answers" / f"{rec['id']}.json").exists()
+    assert s.raw("orders.csv", r["id"])["total_rows"] > 0 and s.health(r["id"])["issues"]
+    assert s.rerun(rec["id"], "sql")["match"] is True
+
+
+def test_upload_rejects_missing_files_bad_headers_and_out_of_range_dates(tmp_path):
+    import pytest
+    from service import Service
+
+    s = Service(runs_dir=tmp_path)
+    files = _demo_files()
+    with pytest.raises(ValueError, match="Missing file"):
+        s.upload("x", {k: v for k, v in files.items() if k != "payments.csv"})
+    with pytest.raises(ValueError, match="missing column"):
+        s.upload("x", dict(files, **{"orders.csv": files["orders.csv"].replace("order_date", "date", 1)}))
+    with pytest.raises(ValueError, match="Unexpected file"):
+        s.upload("x", dict(files, **{"../evil.csv": "a,b\n1,2\n"}))
+    lines = files["orders.csv"].splitlines()
+    head = lines[0].split(",")
+    row = lines[1].split(",")
+    row[head.index("source_system")], row[head.index("order_date")] = "WEB", "2023-05-01"
+    with pytest.raises(ValueError, match="supports"):
+        s.upload("x", dict(files, **{"orders.csv": "\n".join([lines[0], ",".join(row)] + lines[2:]) + "\n"}))
+    assert not any((tmp_path / "uploads").glob("*/meta.json"))     # nothing kept after a failed upload
+
+
+def test_unknown_or_traversal_dataset_ids_are_refused(tmp_path):
+    import pytest
+    from service import Service
+
+    s = Service(runs_dir=tmp_path)
+    for bad in ("../data", "0123456789abcdef", "ABC"):
+        with pytest.raises(ValueError, match="Unknown dataset"):
+            s.ask("How many orders were placed in 2025?", dataset=bad)
+
+
+def test_upload_endpoint_over_http(client):
+    code, d = client.json("/api/upload", {"name": "http copy", "files": _demo_files()})
+    assert code == 200 and d["id"]
+    code, d2 = client.json("/api/datasets")
+    assert any(x["id"] == d["id"] for x in d2["datasets"])
+    code, e = client.json("/api/upload", {"name": "bad", "files": {"orders.csv": "x\n1\n"}})
+    assert code == 400 and "Missing file" in e["error"]
+    import shutil
+
+    shutil.rmtree(ROOT / "ui_runs" / "uploads" / d["id"], ignore_errors=True)   # keep the real list clean

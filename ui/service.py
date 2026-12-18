@@ -4,9 +4,11 @@ from __future__ import annotations
 import copy
 import csv
 import difflib
+import io
 import json
 import math
 import re
+import secrets
 import shutil
 import sys
 import threading
@@ -24,7 +26,7 @@ if str(ROOT) not in sys.path:
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from pda import config, hybrid, profiler, questions as Qmod, report, verifier  # noqa: E402
+from pda import cleaning, config, hybrid, profiler, questions as Qmod, report, verifier  # noqa: E402
 from pda.agent import Agent  # noqa: E402
 from pda.baseline import NaiveAgent  # noqa: E402
 
@@ -32,6 +34,17 @@ DATA_DIR = config.DATA_DIR.resolve()
 REPORTS_DIR = config.REPORTS_DIR.resolve()
 RAW_FILES = ["customers.csv", "products.csv", "orders.csv", "fx_rates.csv", "payments.csv", "finance_summary.csv"]
 RAW_LIMIT = 200
+REQUIRED_COLUMNS = {
+    "orders.csv": ["order_id", "customer_id", "product_id", "quantity", "unit_price", "currency", "order_date",
+                   "source_system", "status"],
+    "customers.csv": ["customer_id", "name", "country", "segment", "signup_date"],
+    "products.csv": ["product_id", "product_name", "category", "list_price_usd", "weight", "weight_unit"],
+    "payments.csv": ["payment_id", "order_id", "amount", "currency", "paid_date", "method"],
+    "fx_rates.csv": ["month", "currency", "usd_per_unit"],
+    "finance_summary.csv": ["month", "reported_revenue_usd"],
+}
+MAX_UPLOAD_FILE_BYTES = 10_000_000
+DATASET_RE = re.compile(r"[a-f0-9]{16}")
 
 ISSUE_FILES = {
     "duplicate_order_rows": ["orders.csv"], "duplicate_customer_rows": ["customers.csv"],
@@ -78,13 +91,15 @@ class Service:
         self.demo_dir = self.runs_dir / "demo" / "answers"
         self.tamper_dir = self.runs_dir / "tamper"
         self.live_dir = self.runs_dir / "live"
+        self.uploads_dir = self.runs_dir / "uploads"
         self.lock = threading.Lock()  # guards agents (they number records from files)
-        self._agent: Agent | None = None
-        self._ai_agent: Agent | None = None
+        self._plock = threading.Lock()  # guards profiles (kept apart so a long ask does not block the Health tab)
+        self._agents: dict[tuple[str, bool], Agent] = {}
         self._demo_agent: Agent | None = None
-        self._naive: NaiveAgent | None = None
-        self._profile: dict | None = None
+        self._naives: dict[str, NaiveAgent] = {}
+        self._profiles: dict[str, dict] = {}
         self.records: dict[str, dict] = {}
+        self.record_data: dict[str, Path] = {}
         self.demo_records: dict[str, dict] = {}
         self.counter = 0
         self.live = {"state": "idle", "done": 0, "total": 0, "error": None, "started": None}
@@ -96,16 +111,25 @@ class Service:
             raise ValueError("refusing to write outside ui_runs")
         return path
 
-    def agent(self) -> Agent:
-        if self._agent is None:
-            self._agent = Agent(data_dir=DATA_DIR, answers_dir=self._guard(self.answers_dir))
-        return self._agent
+    def dataset_dir(self, dataset: str | None) -> Path:
+        """'demo' (or empty) is the built-in data; anything else must be an uploaded dataset id."""
+        if not dataset or dataset == "demo":
+            return DATA_DIR
+        if not DATASET_RE.fullmatch(str(dataset)):
+            raise ValueError("Unknown dataset.")
+        d = self.uploads_dir / dataset / "data"
+        if not (d / "orders.csv").is_file():
+            raise ValueError("Unknown dataset.")
+        return d
 
-    def ai_agent(self) -> Agent:
-        """Same agent, plus the local-LLM fallback for questions the rules cannot map."""
-        if self._ai_agent is None:
-            self._ai_agent = Agent(data_dir=DATA_DIR, answers_dir=self._guard(self.answers_dir), use_hybrid=True)
-        return self._ai_agent
+    def agent(self, dataset: str | None = None, ai: bool = False) -> Agent:
+        """One agent per (dataset, AI on/off); uploaded datasets keep their answers in their own folder."""
+        key = (dataset or "demo", bool(ai))
+        if key not in self._agents:
+            data = self.dataset_dir(key[0])
+            answers = self.answers_dir if key[0] == "demo" else self.uploads_dir / key[0] / "answers"
+            self._agents[key] = Agent(data_dir=data, answers_dir=self._guard(answers), use_hybrid=key[1])
+        return self._agents[key]
 
     @staticmethod
     def ai_status() -> dict:
@@ -113,10 +137,11 @@ class Service:
         ok, why = client.available()
         return {"available": ok, "model": client.model, "why": why}
 
-    def naive(self) -> NaiveAgent:
-        if self._naive is None:
-            self._naive = NaiveAgent(DATA_DIR)
-        return self._naive
+    def naive(self, dataset: str | None = None) -> NaiveAgent:
+        key = dataset or "demo"
+        if key not in self._naives:
+            self._naives[key] = NaiveAgent(self.dataset_dir(key))
+        return self._naives[key]
 
     @staticmethod
     def read_script(path) -> str | None:
@@ -142,7 +167,7 @@ class Service:
 
     # ---------- ask ----------
 
-    def ask(self, text: str, compare: bool = False, ai: bool = False) -> dict:
+    def ask(self, text: str, compare: bool = False, ai: bool = False, dataset: str | None = None) -> dict:
         text = (text or "").strip()
         if not text:
             raise ValueError("Please type a question.")
@@ -150,19 +175,20 @@ class Service:
             raise ValueError("Question is too long (500 characters at most).")
         t0 = time.time()
         with self.lock:
-            agent = self.ai_agent() if ai else self.agent()
+            agent = self.agent(dataset, ai)
             if self.counter == 0:
-                nums = [int(m.group(1)) for f in self.answers_dir.glob("A*.json")
+                nums = [int(m.group(1)) for f in self.runs_dir.rglob("A*.json")
                         if (m := re.match(r"A(\d+)$", f.stem))]
                 self.counter = max(nums) if nums else 0
             self.counter += 1
             qid = f"A{self.counter:03d}"
             rec = agent.answer(text, qid)
             self.records[qid] = rec
+            self.record_data[qid] = agent.data_dir
             naive = None
             if compare:
                 try:
-                    naive = self.naive().answer(text)
+                    naive = self.naive(dataset).answer(text)
                 except Exception as exc:  # noqa: BLE001 - the naive agent must not break the page
                     naive = {"status": "error", "answer_value": None, "error": str(exc)}
         return clean_json({
@@ -182,7 +208,7 @@ class Service:
         if not inside(script, self.runs_dir):
             raise ValueError("Script is outside ui_runs.")
         t0 = time.time()
-        res = verifier._fresh_run(script, DATA_DIR)  # fresh process, other working directory
+        res = verifier._fresh_run(script, self.record_data.get(qid, DATA_DIR))  # fresh process, other cwd
         claimed = rec.get("answer_value")
         return clean_json({
             "ok": res["ok"], "value": res["value"], "unit": res["unit"], "claimed": claimed,
@@ -191,11 +217,17 @@ class Service:
 
     # ---------- health and raw data ----------
 
-    def health(self) -> dict:
-        with self.lock:
-            if self._profile is None:
-                self._profile = profiler.profile(DATA_DIR)
-            prof = self._profile
+    def health(self, dataset: str | None = None) -> dict:
+        key = dataset or "demo"
+        data = self.dataset_dir(key)
+        with self._plock:
+            if key not in self._profiles:
+                self._profiles[key] = profiler.profile(data)
+            prof = self._profiles[key]
+        return clean_json({"issues": self._health_rows(prof)})
+
+    @staticmethod
+    def _health_rows(prof: dict) -> list[dict]:
         order = {"high": 0, "medium": 1, "low": 2}
         rows = []
         for name, v in prof.items():
@@ -203,15 +235,15 @@ class Service:
                          "description": v["description"], "how_handled": v["how_handled"],
                          "affects": v.get("affects", []), "files": ISSUE_FILES.get(name, [])})
         rows.sort(key=lambda r: (order.get(r["severity"], 3), -r["count"], r["issue"]))
-        return clean_json({"issues": rows})
+        return rows
 
     def raw_files(self) -> dict:
         return {"files": RAW_FILES}
 
-    def raw(self, name: str) -> dict:
+    def raw(self, name: str, dataset: str | None = None) -> dict:
         if name not in RAW_FILES:  # whitelist: no paths, no other names
             raise PermissionError("File not allowed.")
-        path = DATA_DIR / name
+        path = self.dataset_dir(dataset) / name
         rows, total, header = [], 0, []
         with path.open("r", encoding="utf-8", newline="") as fh:
             reader = csv.reader(fh)
@@ -221,6 +253,91 @@ class Service:
                 if total <= RAW_LIMIT:
                     rows.append(row)
         return {"file": name, "columns": header, "rows": rows, "total_rows": total, "shown": len(rows)}
+
+    # ---------- uploads ----------
+
+    def datasets(self) -> dict:
+        items = [{"id": "demo", "name": "Built-in demo data (generated, has an answer key)"}]
+        for meta_path in sorted(self.uploads_dir.glob("*/meta.json")):
+            m = self._read_json(meta_path)
+            if m and DATASET_RE.fullmatch(str(m.get("id", ""))):
+                items.append({"id": m["id"], "name": f"{m['name']} (uploaded {m['created']})",
+                              "warnings": m.get("warnings", [])})
+        return {"datasets": items, "required": REQUIRED_COLUMNS, "max_mb": MAX_UPLOAD_FILE_BYTES // 1_000_000}
+
+    @staticmethod
+    def _check_files(files) -> None:
+        """Names, sizes and header columns; raises ValueError listing every problem."""
+        if not isinstance(files, dict) or not files:
+            raise ValueError("Choose the six CSV files to upload.")
+        unknown = sorted(set(files) - set(REQUIRED_COLUMNS))
+        if unknown:
+            raise ValueError(f"Unexpected file name(s): {', '.join(unknown)}. Expected: {', '.join(RAW_FILES)}.")
+        missing = [f for f in RAW_FILES if f not in files]
+        if missing:
+            raise ValueError(f"Missing file(s): {', '.join(missing)}. All six files are needed.")
+        problems = []
+        for fname, text in files.items():
+            if not isinstance(text, str):
+                problems.append(f"{fname}: not a text file")
+                continue
+            if len(text.encode("utf-8")) > MAX_UPLOAD_FILE_BYTES:
+                problems.append(f"{fname}: larger than {MAX_UPLOAD_FILE_BYTES // 1_000_000} MB")
+                continue
+            rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+            header = [c.strip() for c in (rows[0] if rows else [])]
+            lacking = [c for c in REQUIRED_COLUMNS[fname] if c not in header]
+            if lacking:
+                problems.append(f"{fname}: missing column(s) {', '.join(lacking)}")
+            elif len(rows) < 2:
+                problems.append(f"{fname}: no data rows")
+        if problems:
+            raise ValueError("The files do not match the required format: " + "; ".join(problems) + ".")
+
+    def upload(self, name: str, files) -> dict:
+        """Validate, store in a new workspace, clean once and profile. Nothing is kept if anything fails."""
+        self._check_files(files)
+        ds = secrets.token_hex(8)
+        base = self._guard(self.uploads_dir / ds)
+        data = base / "data"
+        data.mkdir(parents=True)
+        try:
+            for fname, text in files.items():
+                (data / fname).write_text(text.lstrip("\ufeff"), encoding="utf-8", newline="")
+            try:
+                clean = cleaning.load_clean(data)
+                prof = profiler.profile(data)
+            except Exception as exc:  # noqa: BLE001 - any cleaning failure is a format problem for the user
+                raise ValueError(f"The files could not be cleaned ({type(exc).__name__}: {exc}). "
+                                 "Compare the formats with the demo files on the Raw data tab.") from exc
+            o = clean["orders"]
+            if not len(o):
+                raise ValueError("No usable orders after cleaning: check order_date formats and source_system "
+                                 "values (US_SHOP = MM/DD/YYYY, EU_SHOP = DD/MM/YYYY, WEB = YYYY-MM-DD).")
+            lo, hi = o["order_date"].min(), o["order_date"].max()
+            if lo < pd.Timestamp(config.START_DATE) or hi > pd.Timestamp(config.END_DATE):
+                raise ValueError(f"Order dates run from {lo:%Y-%m-%d} to {hi:%Y-%m-%d}; this version supports "
+                                 f"{config.START_DATE} to {config.END_DATE} only.")
+        except Exception:
+            shutil.rmtree(base, ignore_errors=True)
+            raise
+        warnings = []
+        for col, allowed, label in (("country", config.COUNTRIES, "Countries"),
+                                    ("category", config.CATEGORIES, "Categories"),
+                                    ("segment", config.SEGMENTS, "Segments")):
+            extra = sorted(set(o[col].dropna().astype(str)) - set(allowed) - {"Unknown"})
+            if extra:
+                warnings.append(f"{label} {', '.join(extra[:8])} are not known to the rule-based parser; "
+                                "questions that filter on them need the local AI switch.")
+        warnings += [n for n in clean["notes"] if "dropped" in n or "unsupported" in n]
+        meta = {"id": ds, "name": (name or "").strip()[:60] or "My data", "created": time.strftime("%Y-%m-%d %H:%M"),
+                "rows": {"orders (after cleaning)": int(len(o)), "customers": int(len(clean["customers"])),
+                         "products": int(len(clean["products"])), "payments": int(len(clean["payments"]))},
+                "date_range": [f"{lo:%Y-%m-%d}", f"{hi:%Y-%m-%d}"], "warnings": warnings}
+        (base / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+        with self._plock:
+            self._profiles[ds] = prof
+        return clean_json(dict(meta, health=self._health_rows(prof)))
 
     # ---------- scoreboard ----------
 

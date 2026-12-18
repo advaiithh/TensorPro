@@ -50,7 +50,7 @@ function fmt(v) {
 }
 
 /* ---------- tabs ---------- */
-const TABS = ["ask", "health", "raw", "score", "demo"];
+const TABS = ["ask", "upload", "health", "raw", "score", "demo"];
 const loaded = {};
 function selectTab(name) {
   for (const t of TABS) {
@@ -302,7 +302,7 @@ async function ask(text) {
   const tick = () => { $("spin-text").textContent = "Working ... " + Math.floor((Date.now() - t0) / 1000) + " s"; };
   tick(); timer = setInterval(tick, 500);
   try {
-    const resp = await api("/api/ask", { question: text, compare: $("compare").checked, ai: $("use-ai").checked });
+    const resp = await api("/api/ask", { question: text, compare: $("compare").checked, ai: $("use-ai").checked, dataset: currentDataset });
     history.unshift(resp); renderHistory(); show(resp);
   } catch (e) { showError(e.message); }
   clearInterval(timer);
@@ -332,15 +332,18 @@ async function loadExamples() {
 }
 
 /* ---------- Data health ---------- */
-async function loadHealth() {
-  const data = await api("/api/health");
-  const body = $("health-body"); clear(body);
-  body.append(h("table", {},
+function healthTable(issues) {
+  return h("table", {},
     h("tr", {}, ["Issue", "Count", "Severity", "How it is handled", "Files touched"].map((t) => h("th", { text: t }))),
-    data.issues.map((r) => h("tr", {},
+    issues.map((r) => h("tr", {},
       h("td", {}, h("b", { text: r.issue }), h("div", { class: "muted", text: r.description })),
       h("td", { class: "num", text: fmt(r.count) }), h("td", {}, sevChip(r.severity)),
-      h("td", { text: r.how_handled }), h("td", { text: r.files.join(", ") })))));
+      h("td", { text: r.how_handled }), h("td", { text: r.files.join(", ") }))));
+}
+async function loadHealth() {
+  const data = await api("/api/health?dataset=" + encodeURIComponent(currentDataset));
+  const body = $("health-body"); clear(body);
+  body.append(healthTable(data.issues));
 }
 
 /* ---------- Raw data ---------- */
@@ -349,12 +352,12 @@ async function loadRawFiles() {
   const data = await api("/api/raw/files");
   const sel = $("raw-file"); clear(sel);
   data.files.forEach((f) => sel.append(h("option", { value: f, text: f })));
-  sel.addEventListener("change", () => showRaw(sel.value));
+  sel.onchange = () => showRaw(sel.value);
   await showRaw(data.files[0]);
 }
 async function showRaw(name) {
   try {
-    const d = await api("/api/raw?file=" + encodeURIComponent(name));
+    const d = await api("/api/raw?file=" + encodeURIComponent(name) + "&dataset=" + encodeURIComponent(currentDataset));
     $("raw-info").textContent = d.total_rows + " rows, showing the first " + d.shown;
     const body = $("raw-body"); clear(body);
     let injected = false;
@@ -477,5 +480,66 @@ $("demo-btn").addEventListener("click", async () => {
   clearInterval(tm); $("demo-spin").hidden = true; $("demo-btn").disabled = false;
 });
 
-const LOADERS = { ask: loadExamples, health: loadHealth, raw: loadRawFiles, score: loadScore, demo: loadDemo };
+/* ---------- Your data (uploads) ---------- */
+let currentDataset = "demo";
+async function loadDatasets() {
+  const d = await api("/api/datasets");
+  const sel = $("dataset"); clear(sel);
+  d.datasets.forEach((x) => sel.append(h("option", { value: x.id, text: x.name })));
+  if (!d.datasets.some((x) => x.id === currentDataset)) currentDataset = "demo";
+  sel.value = currentDataset;
+  renderDatasetList(d.datasets);
+  return d;
+}
+function setDataset(id) {
+  currentDataset = id; $("dataset").value = id;
+  loaded.health = false; loaded.raw = false;   /* Health and Raw data reload for the new data set */
+  clear($("result"));
+  loadDatasets().catch((e) => showError(e.message));
+}
+$("dataset").addEventListener("change", () => setDataset($("dataset").value));
+function renderDatasetList(list) {
+  const box = $("up-list"); clear(box);
+  list.forEach((x) => box.append(h("div", { class: "card row" }, h("span", { text: x.name }),
+    h("button", { text: x.id === currentDataset ? "In use" : "Use for questions", disabled: x.id === currentDataset,
+      onclick: () => { setDataset(x.id); selectTab("ask"); } }))));
+}
+async function loadUpload() {
+  const d = await loadDatasets();
+  const req = $("up-required"); clear(req);
+  req.append(h("p", { class: "muted", text: "Each file at most " + d.max_mb + " MB, UTF-8, with a header row. Order dates must fall between 2024-01-01 and 2025-12-31 and are read by source_system: US_SHOP = MM/DD/YYYY, EU_SHOP = DD/MM/YYYY, WEB = YYYY-MM-DD. Currencies: USD and EUR (fx_rates gives USD per EUR by month)." }),
+    h("div", { class: "table-wrap" }, h("table", {}, h("tr", {}, h("th", { text: "File" }), h("th", { text: "Columns (header row)" })),
+      Object.entries(d.required).map(([f, cols]) => h("tr", {}, h("td", { text: f }), h("td", { text: cols.join(", ") }))))));
+}
+function showUploadResult(r) {
+  const box = $("up-result"); clear(box);
+  box.append(h("div", { class: "card summary s-answered" },
+    h("div", { class: "row" }, h("span", { class: "badge b-ok", text: "ACCEPTED" }), h("b", { text: r.name })),
+    h("p", { class: "plain", text: "Orders from " + r.date_range[0] + " to " + r.date_range[1] + ". "
+      + Object.entries(r.rows).map(([k, v]) => v + " " + k).join(", ") + "." }),
+    r.warnings.length ? h("ul", { class: "plain" }, r.warnings.map((w) => h("li", { text: w }))) : null,
+    h("button", { class: "primary", text: "Ask questions about this data", onclick: () => { setDataset(r.id); selectTab("ask"); } })),
+    section("Data health report for this upload", true, h("div", { class: "table-wrap" }, healthTable(r.health))));
+}
+$("up-btn").addEventListener("click", async () => {
+  clearError();
+  const files = [...$("up-files").files];
+  const box = $("up-result"); clear(box);
+  if (!files.length) { showError("Choose the six CSV files first."); return; }
+  $("up-btn").disabled = true; $("up-spin").hidden = false; $("up-spin-text").textContent = "Reading files ...";
+  try {
+    const payload = {};
+    for (const f of files) payload[f.name] = await f.text();
+    $("up-spin-text").textContent = "Checking and cleaning ...";
+    showUploadResult(await api("/api/upload", { name: $("up-name").value, files: payload }));
+    await loadDatasets();
+  } catch (e) {
+    box.append(h("div", { class: "card summary s-refused" }, h("span", { class: "badge b-bad", text: "NOT ACCEPTED" }),
+      h("p", { class: "plain", text: e.message })));
+  }
+  $("up-btn").disabled = false; $("up-spin").hidden = true;
+});
+loadDatasets().catch(() => {});
+
+const LOADERS = { ask: loadExamples, upload: loadUpload, health: loadHealth, raw: loadRawFiles, score: loadScore, demo: loadDemo };
 selectTab("ask");

@@ -102,3 +102,6 @@ details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; }
 details.section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 0 14px; }
 details.section > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
 details.section[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+input[type=text], input[type=file] { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); color: var(--text); max-width: 100%; }
+input[type=text] { width: 22rem; }

@@ -23,6 +23,7 @@ STATIC = (Path(__file__).resolve().parent / "static").resolve()
 HOST = "127.0.0.1"
 PORTS = list(range(8765, 8776))
 MAX_BODY = 20000
+MAX_UPLOAD_BODY = 64_000_000   # six CSV files of up to 10 MB each, as JSON
 
 
 def make_handler(service: Service):
@@ -63,11 +64,11 @@ def make_handler(service: Service):
             allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
             return ctype == "application/json" and (origin is None or origin in allowed)
 
-        def _body(self) -> dict:
+        def _body(self, limit: int = MAX_BODY) -> dict:
             if not self._same_origin():
                 raise PermissionError("Cross-site or non-JSON request refused.")
             n = int(self.headers.get("Content-Length") or 0)
-            if n < 0 or n > MAX_BODY:
+            if n < 0 or n > limit:
                 raise ValueError("Request too large.")
             raw = self.rfile.read(n) if n else b"{}"
             data = json.loads(raw.decode("utf-8") or "{}")
@@ -107,22 +108,25 @@ def make_handler(service: Service):
 
         def _api(self, method: str, path: str, q: dict) -> None:
             s = service
+            ds = (q.get("dataset") or ["demo"])[0]
             if method == "GET":
                 routes = {
                     "/api/examples": lambda: s.examples(),
-                    "/api/health": lambda: s.health(),
+                    "/api/health": lambda: s.health(ds),
                     "/api/raw/files": lambda: s.raw_files(),
-                    "/api/raw": lambda: s.raw((q.get("file") or [""])[0]),
+                    "/api/raw": lambda: s.raw((q.get("file") or [""])[0], ds),
+                    "/api/datasets": lambda: s.datasets(),
                     "/api/scoreboard": lambda: s.scoreboard(),
                     "/api/live/status": lambda: s.live_status(),
                     "/api/demo/candidates": lambda: s.demo_candidates(),
                     "/api/ai/status": lambda: s.ai_status(),
                 }
             else:
-                body = self._body()
+                body = self._body(MAX_UPLOAD_BODY if path == "/api/upload" else MAX_BODY)
                 routes = {
                     "/api/ask": lambda: s.ask(str(body.get("question", "")), bool(body.get("compare")),
-                                              bool(body.get("ai"))),
+                                              bool(body.get("ai")), str(body.get("dataset") or "demo")),
+                    "/api/upload": lambda: s.upload(str(body.get("name", "")), body.get("files")),
                     "/api/rerun": lambda: s.rerun(str(body.get("id", "")), str(body.get("kind", ""))),
                     "/api/live/start": lambda: s.live_start(),
                     "/api/demo/run": lambda: s.demo_run(str(body.get("id", ""))),

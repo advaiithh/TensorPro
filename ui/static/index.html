@@ -13,6 +13,7 @@
   <p class="sub">Every number ships with code that re-runs. If it cannot be proven, it says so.</p>
   <nav role="tablist" aria-label="Sections" id="tabs">
     <button role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true">Ask</button>
+    <button role="tab" id="tab-upload" aria-controls="panel-upload" aria-selected="false" tabindex="-1">Your data</button>
     <button role="tab" id="tab-health" aria-controls="panel-health" aria-selected="false" tabindex="-1">Data health</button>
     <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Raw data</button>
     <button role="tab" id="tab-score" aria-controls="panel-score" aria-selected="false" tabindex="-1">Scoreboard</button>
@@ -24,6 +25,7 @@
   <section id="panel-ask" role="tabpanel" aria-labelledby="tab-ask">
     <div class="ask-grid">
       <div>
+        <div class="row"><label for="dataset"><b>Data:</b></label> <select id="dataset"><option value="demo">Built-in demo data</option></select></div>
         <label for="q" class="big-label">Ask a question about the data</label>
         <textarea id="q" rows="3" maxlength="500" placeholder="For example: What was the total revenue in 2025?"></textarea>
         <div class="row">
@@ -41,6 +43,21 @@
         <ol id="history" class="history"><li class="muted">Nothing asked yet.</li></ol>
       </aside>
     </div>
+  </section>
+
+  <section id="panel-upload" role="tabpanel" aria-labelledby="tab-upload" hidden>
+    <h2>Use your own data</h2>
+    <p class="muted">Upload six CSV files in the same format as the demo data. They are checked, cleaned once and profiled on this computer (nothing is sent anywhere). Then choose the data set in the Data box on the Ask tab.</p>
+    <div class="card">
+      <div class="row"><label for="up-name">Name</label> <input id="up-name" type="text" maxlength="60" placeholder="for example: Shop data 2025"></div>
+      <div class="row"><label for="up-files">Files</label> <input id="up-files" type="file" accept=".csv,text/csv" multiple></div>
+      <div class="row"><button id="up-btn" class="primary">Upload and check</button>
+        <span id="up-spin" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="up-spin-text" role="status"></span></span></div>
+    </div>
+    <div id="up-result" aria-live="polite"></div>
+    <details class="section"><summary>Required files and columns</summary><div id="up-required"></div></details>
+    <h2 class="small-h">Data sets</h2>
+    <div id="up-list"></div>
   </section>
 
   <section id="panel-health" role="tabpanel" aria-labelledby="tab-health" hidden>
@@ -62,6 +79,7 @@
 
   <section id="panel-score" role="tabpanel" aria-labelledby="tab-score" hidden>
     <h2>Scoreboard</h2>
+    <p class="muted">Built-in demo data only: scoring needs the answer key that exists for generated data.</p>
     <div class="row">
       <button id="live-btn" class="primary">Re-run live</button>
       <span id="live-info" class="muted"></span>
@@ -72,6 +90,7 @@
 
   <section id="panel-demo" role="tabpanel" aria-labelledby="tab-demo" hidden>
     <h2>Verifier demo</h2>
+    <p class="muted">Runs on the built-in demo data.</p>
     <p class="muted">Pick an answered question. The verifier re-runs its script and the number reproduces. Then a copy of the script is tampered with and the verifier catches the mismatch. The original script is never touched.</p>
     <div class="row">
       <label for="demo-q">Question</label>

@@ -74,6 +74,18 @@ Limits: a 4B model on a laptop CPU takes about 1-3 minutes per question and ofte
 ambiguity a person would flag (the reading it used is always shown); agreement of two programs is strong evidence,
 not proof, because both follow the same reading.
 
+## Using your own data (web UI)
+
+Open the **Your data** tab, give the data set a name and upload the six CSV files (`orders.csv`, `customers.csv`,
+`products.csv`, `payments.csv`, `fx_rates.csv`, `finance_summary.csv`) with the same header columns as the demo
+files (the tab lists them). The upload is checked (file names, columns, sizes up to 10 MB each), cleaned once and
+profiled; on success it gets its own workspace under `ui_runs/uploads/<id>/` (git-ignored) and appears in the
+**Data** box on the Ask tab, and the Data health and Raw data tabs follow the chosen data set. Nothing is kept if
+a check fails. Limits of this version: order dates must fall in 2024-01-01 .. 2025-12-31, currencies are USD and
+EUR, and the rule-based parser knows only the demo countries, categories and segments (the upload lists any others
+it finds; questions about them need the local AI switch). The Scoreboard and Verifier demo use the demo data,
+because only generated data has an answer key.
+
 ## Safety and robustness notes
 
 - The rule parser refuses conditions it cannot apply ("excluding", "per customer", "over $500", "percentage of",
