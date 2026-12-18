@@ -161,13 +161,53 @@ def extract_periods(t: str) -> list[dict]:
     return periods
 
 
+US_PRONOUN_BEFORE = re.compile(r"(show|tell|give|let|help|send|get|bring|email|provide|remind|teach)")
+US_COUNTRY_AFTER = re.compile(r"(customers?|clients?|orders?|revenue|sales|market|based|shop|store|region)")
+
+
+def _us_is_country(t: str) -> bool:
+    """'us' is the country unless it is the pronoun ('show us ...'); 'US revenue' is always the country."""
+    for m in re.finditer(r"\bus\b", t):
+        before, after = t[:m.start()].split()[-1:], t[m.end():].split()[:1]
+        if after and US_COUNTRY_AFTER.fullmatch(after[0]):
+            return True
+        if before and US_PRONOUN_BEFORE.fullmatch(before[0]):
+            continue
+        return True
+    return False
+
+
 def _find_countries(t: str) -> list[str]:
     t2 = re.sub(r"\bus dollars?\b", " ", t)
     found = []
     for word, code in COUNTRY_WORDS:
+        if word == "us" and not _us_is_country(t2):
+            continue
         if has_word(t2, word) and code not in found:
             found.append(code)
     return sorted(found)
+
+
+# Conditions no rule-based analysis can honour. Ignoring them would silently answer a different question,
+# so the rules refuse (UNSUPPORTED_QUESTION) and, in hybrid mode, hand the question to the local AI.
+UNMODELLED = re.compile(
+    r"\b(excluding|exclude|excludes|except|other than|not in|apart from|aside from|besides|"
+    r"per (customer|client|order|product|day|week|unit)|share of|proportion|ratio|half|h1|h2|"
+    r"over|above|under|below|more than|less than|at least|at most|greater than|fewer than|"
+    r"paid (by|with|via|using)|credit card|debit card|bank transfer|paypal)\b")
+GROWTH_WORDS = re.compile(r"\b(growth|grew|grow|growing|change)\b")
+
+
+def unmodelled_condition(raw: str, t: str) -> str | None:
+    """The first condition in the question that the rule-based analyses cannot apply, or None."""
+    m = UNMODELLED.search(t)
+    if m:
+        return m.group(0)
+    if re.search(r"\b(percent|percentage)\b|%", t) and not GROWTH_WORDS.search(t):
+        return "a percentage or share"
+    if re.search(r"[$€]\s?\d", raw or ""):
+        return "an amount threshold"
+    return None
 
 
 def _find_map(t: str, mapping: dict) -> list[str]:
@@ -438,6 +478,9 @@ def parse(text: str) -> ParseResult:
     if refusal is not None:
         return refusal
     t = normalize(text)
+    cond = unmodelled_condition(text, t)
+    if cond:
+        return _refuse("UNSUPPORTED_QUESTION", f"the condition '{cond}' is not supported by the rule-based analyses")
     ent = _entities(t)
     soft_intent, soft_params = _soft_intent(t, ent)
 

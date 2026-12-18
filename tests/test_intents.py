@@ -50,3 +50,40 @@ def test_ambiguous_year_carries_intent():
     res = parse("What was the total revenue in March?")
     assert res.intent == "total_revenue" and res.options == ["2024", "2025"]
     assert res.params["period"]["year"] is None
+
+
+# Regression: phrasings found in the audit that used to get a confident answer to a different question.
+import pytest  # noqa: E402
+
+from pda.intents import parse  # noqa: E402
+
+
+@pytest.mark.parametrize("text", [
+    "What was the total revenue in 2025 excluding Germany?",
+    "What was the average revenue per customer in 2025?",
+    "How many orders over $500 were placed in 2025?",
+    "What percentage of revenue came from Germany in 2025?",
+    "What was the total revenue in 2025 from orders paid by credit card?",
+    "What was the revenue in the first half of 2025?",
+    "How many orders above 1000 were placed in 2025?",
+])
+def test_unmodelled_conditions_are_refused_not_ignored(text):
+    r = parse(text)
+    assert r.status == "refused" and r.reason_code == "UNSUPPORTED_QUESTION", (text, r)
+
+
+@pytest.mark.parametrize("text,country", [
+    ("Show us the total revenue in 2025", None),
+    ("Tell us how many orders were placed in 2025", None),
+    ("What was US revenue in 2025?", "US"),
+    ("Total revenue in the US in 2024", "US"),
+    ("What was the total revenue from US customers in 2025?", "US"),
+])
+def test_us_pronoun_is_not_the_country(text, country):
+    r = parse(text)
+    assert r.status == "answered", (text, r)
+    assert (r.params.get("filters") or {}).get("country") == country, (text, r.params)
+
+
+def test_growth_in_percent_still_works():
+    assert parse("What was the revenue growth from 2024 to 2025 in percent?").intent == "growth_percent"
