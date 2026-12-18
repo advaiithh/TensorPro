@@ -106,11 +106,13 @@ def make_handler(service: Service):
                     "/api/scoreboard": lambda: s.scoreboard(),
                     "/api/live/status": lambda: s.live_status(),
                     "/api/demo/candidates": lambda: s.demo_candidates(),
+                    "/api/ai/status": lambda: s.ai_status(),
                 }
             else:
                 body = self._body()
                 routes = {
-                    "/api/ask": lambda: s.ask(str(body.get("question", "")), bool(body.get("compare"))),
+                    "/api/ask": lambda: s.ask(str(body.get("question", "")), bool(body.get("compare")),
+                                              bool(body.get("ai"))),
                     "/api/rerun": lambda: s.rerun(str(body.get("id", "")), str(body.get("kind", ""))),
                     "/api/live/start": lambda: s.live_start(),
                     "/api/demo/run": lambda: s.demo_run(str(body.get("id", ""))),

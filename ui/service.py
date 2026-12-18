@@ -24,7 +24,7 @@ if str(ROOT) not in sys.path:
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from pda import config, profiler, questions as Qmod, report, verifier  # noqa: E402
+from pda import config, hybrid, profiler, questions as Qmod, report, verifier  # noqa: E402
 from pda.agent import Agent  # noqa: E402
 from pda.baseline import NaiveAgent  # noqa: E402
 
@@ -80,6 +80,7 @@ class Service:
         self.live_dir = self.runs_dir / "live"
         self.lock = threading.Lock()  # guards agents (they number records from files)
         self._agent: Agent | None = None
+        self._ai_agent: Agent | None = None
         self._demo_agent: Agent | None = None
         self._naive: NaiveAgent | None = None
         self._profile: dict | None = None
@@ -99,6 +100,18 @@ class Service:
         if self._agent is None:
             self._agent = Agent(data_dir=DATA_DIR, answers_dir=self._guard(self.answers_dir))
         return self._agent
+
+    def ai_agent(self) -> Agent:
+        """Same agent, plus the local-LLM fallback for questions the rules cannot map."""
+        if self._ai_agent is None:
+            self._ai_agent = Agent(data_dir=DATA_DIR, answers_dir=self._guard(self.answers_dir), use_hybrid=True)
+        return self._ai_agent
+
+    @staticmethod
+    def ai_status() -> dict:
+        client = hybrid.OllamaClient()
+        ok, why = client.available()
+        return {"available": ok, "model": client.model, "why": why}
 
     def naive(self) -> NaiveAgent:
         if self._naive is None:
@@ -129,7 +142,7 @@ class Service:
 
     # ---------- ask ----------
 
-    def ask(self, text: str, compare: bool = False) -> dict:
+    def ask(self, text: str, compare: bool = False, ai: bool = False) -> dict:
         text = (text or "").strip()
         if not text:
             raise ValueError("Please type a question.")
@@ -137,7 +150,7 @@ class Service:
             raise ValueError("Question is too long (500 characters at most).")
         t0 = time.time()
         with self.lock:
-            agent = self.agent()
+            agent = self.ai_agent() if ai else self.agent()
             if self.counter == 0:
                 nums = [int(m.group(1)) for f in self.answers_dir.glob("A*.json")
                         if (m := re.match(r"A(\d+)$", f.stem))]

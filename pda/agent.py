@@ -8,7 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from pda import cleaning, config, llm, profiler, verifier
+from pda import cleaning, config, hybrid, llm, profiler, verifier
 from pda.codegen import build_script
 from pda.executor import run_many
 from pda.intents import FINANCE_INTENTS, SINGLE_PERIOD, fill_year, parse
@@ -185,11 +185,14 @@ def _alt_text(alt_list: list) -> list[dict]:
 class Agent:
     """Answers questions with proof-carrying code (pandas + SQL) and refuses when it cannot be sure."""
 
-    def __init__(self, data_dir="data", answers_dir="answers", use_llm: bool = False):
+    def __init__(self, data_dir="data", answers_dir="answers", use_llm: bool = False, use_hybrid: bool = False,
+                 hybrid_client=None):
         self.data_dir = Path(data_dir).resolve()
         self.answers_dir = Path(answers_dir)
         self.answers_dir.mkdir(parents=True, exist_ok=True)
         self.use_llm = use_llm
+        self.use_hybrid = use_hybrid          # local-LLM fallback for questions the rules cannot map
+        self.hybrid_client = hybrid_client    # None = OllamaClient from the environment
         self._profile: dict | None = None
         self._lock = threading.Lock()
         self._counter_lock = threading.Lock()
@@ -274,6 +277,8 @@ class Agent:
                 res = alt
         rec["health"] = []
         if res.status == "refused":
+            if res.reason_code == "UNSUPPORTED_QUESTION" and self.use_hybrid:
+                return self._hybrid(rec, text, res)
             return self._refuse(rec, res.reason_code, message=res.message)
         if res.status == "needs_clarification":
             return self._clarify(rec, res)
@@ -348,6 +353,105 @@ class Agent:
         no_period = any("No time period" in a for a in rec["assumptions"])
         high = affected < 0.05 * rows and not no_period if rows else not no_period
         rec["confidence"] = "high" if high else "medium"
+        return rec
+
+    # ---------- hybrid (local LLM fallback) ----------
+
+    def _verify_pair(self, py_path: Path, sql_path: Path, value, unit) -> tuple[dict, dict]:
+        """Fresh-process re-run of the pandas script and SQL crosscheck, as for rule-based answers."""
+        probe = {"code_path": self._rec_path(py_path), "sql_code_path": self._rec_path(sql_path),
+                 "answer_value": value, "unit": unit}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_ver = pool.submit(verifier.verify_record, probe, self.data_dir)
+            f_chk = pool.submit(verifier.verify_crosscheck, probe, self.data_dir)
+            return f_ver.result(), f_chk.result()
+
+    AI_REMEDY = ("Rephrase the question more precisely (name the measure, period and currency) or ask one of the "
+                 "supported questions; an AI answer is shown only when two independent programs agree.")
+
+    def _ai_refusal(self, rec: dict, code: str, detail: str) -> dict:
+        """A refusal for a failed AI attempt, with a remedy that fits AI failures (not the data-folder hint)."""
+        rec = self._refuse(rec, code, detail)
+        rec["remedy"] = self.AI_REMEDY
+        rec["answer_text"] = rec["answer_text"].split(" To make this answerable:")[0] + \
+            " To make this answerable: " + self.AI_REMEDY
+        return rec
+
+    def _hybrid(self, rec: dict, text: str, res) -> dict:
+        """The rules could not map the question: a local LLM writes pandas and SQL; only verified agreement counts."""
+        out = hybrid.HybridSolver(self.data_dir, self.answers_dir, self.hybrid_client).solve(text, rec["id"])
+        rec.update(engine=f"hybrid ({out.model})", ai_trace=out.trace)
+        if out.status == "unavailable":
+            rec = self._refuse(rec, res.reason_code, message=res.message)
+            rec["data_quality_notes"] = [f"The local AI fallback was not used: {out.why_not}."]
+            return rec
+        if out.status == "not_answerable":
+            return self._refuse(rec, "UNSUPPORTED_QUESTION", f"the local AI model also found no way to answer it "
+                                                             f"from the data: {out.why_not}")
+        readings = out.readings
+        agreed = [r for r in readings if r.agreed]
+        if len(readings) > 1 and len(agreed) == len(readings) and \
+                all(verifier.values_equal(r.py_value, agreed[0].py_value, r.unit) for r in agreed):
+            readings = agreed[:1]          # the readings differ in wording only
+        unit_of = {"number": None, "count": None}
+        built_by = (f"The code was written by the local model {out.model}. It is shown only because an independent "
+                    "pandas program and SQL program agreed and both re-ran in fresh processes.")
+        rec["confidence"] = "medium"
+
+        if len(readings) == 1:
+            r = readings[0]
+            rec["code_path"], rec["sql_code_path"] = self._rec_path(r.py_path), self._rec_path(r.sql_path)
+            rec["evidence"] = {"tables": [], "rows_used": 0, "filters": r.text}
+            if not r.agreed:
+                if r.error:
+                    side = r.error.split(":", 1)[0]
+                    detail = f"the AI-written {side} program still failed after repairs: " \
+                             f"{r.error.strip().splitlines()[-1][:200]}"
+                    code = "EXECUTION_FAILED"
+                else:
+                    detail = f"AI-written pandas gave {r.py_value!r}, AI-written SQL gave {r.sql_value!r}"
+                    code = "CROSSCHECK_MISMATCH"
+                rec["crosscheck"] = {"agree": False, "sql_value": r.sql_value, "message": detail}
+                return self._ai_refusal(rec, code, detail)
+            rec["verification"], rec["crosscheck"] = self._verify_pair(r.py_path, r.sql_path, r.py_value, r.unit)
+            if rec["verification"]["verified"] is not True:
+                return self._refuse(rec, "NOT_REPRODUCIBLE", rec["verification"]["message"])
+            if rec["crosscheck"]["agree"] is not True:
+                return self._refuse(rec, "CROSSCHECK_MISMATCH", rec["crosscheck"]["message"])
+            unit = unit_of.get(r.unit, r.unit)
+            shown = money(r.py_value) if isinstance(r.py_value, float) else whole(r.py_value)
+            rec.update(status="answered", answer_value=r.py_value, unit=unit,
+                       answer_text=f"{shown} {unit or ''}".strip() + f" (reading used: {r.text}). Answered by the "
+                                   "local AI fallback; pandas and SQL agreed.",
+                       assumptions=[f"Reading used: {r.text}", built_by],
+                       data_quality_notes=["The cleaning rules (duplicates, dates, currencies, missing prices) were "
+                                           "applied before the AI-written code ran."])
+            return rec
+
+        conds = []
+        for k, r in enumerate(readings, start=1):
+            c = {"label": f"reading {k}", "assumption": r.text, "value": r.py_value if r.agreed else None,
+                 "unit": unit_of.get(r.unit, r.unit), "code_path": self._rec_path(r.py_path),
+                 "sql_code_path": self._rec_path(r.sql_path), "verified": False}
+            if r.agreed:
+                ver, chk = self._verify_pair(r.py_path, r.sql_path, r.py_value, r.unit)
+                c["verified"] = ver["verified"] is True and chk["agree"] is True
+            conds.append(c)
+        if not any(c["verified"] for c in conds):
+            return self._ai_refusal(rec, "CROSSCHECK_MISMATCH", "for no reading of the question did the "
+                                                                "AI-written pandas and SQL programs agree")
+        lines = [f"{c['label']}: {self._fmt_value(c) if c['verified'] else 'not verified'} ({c['assumption']})"
+                 for c in conds]
+        rec.update(status="needs_clarification", reason_code="AMBIGUOUS_METRIC", conditional_answers=conds,
+                   remedy="Say which reading you mean, then ask again.",
+                   clarification_options=[c["assumption"] for c in conds], assumptions=[built_by],
+                   answer_text="I need a clarification before answering: the question can be read in more than one "
+                               "way, and the readings give different numbers. Verified answers for each reading: "
+                               + " | ".join(lines))
+        ok = all(c["verified"] for c in conds)
+        rec["verification"] = {"verified": ok, "reproduced_value": None,
+                               "message": "every reading's pandas and SQL scripts re-ran and agreed" if ok
+                               else "only some readings produced agreeing, re-runnable scripts"}
         return rec
 
     # ---------- clarification ----------

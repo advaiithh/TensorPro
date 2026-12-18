@@ -1,0 +1,203 @@
+"""Hybrid mode (rules first, local LLM second, verifier last), tested with a scripted fake model."""
+import json
+
+import pytest
+
+from pda.agent import Agent
+from pda.executor import run_script
+from pda.hybrid import check_python, check_sql
+
+QUESTION = "How much have customers paid in US dollars in 2025?"
+
+
+def fence(lang, code):
+    return f"```{lang}\n{code.strip()}\n```"
+
+
+CONVERTED_PY = fence("python", """
+def answer(t):
+    p = t["payments"]
+    p = p[p["paid_year"] == 2025].merge(t["rates"], left_on="paid_month", right_on="month", how="left")
+    usd = p["amount"].where(p["currency"] == "USD", p["amount"] * p["usd_per_eur"])
+    return float(usd.sum())
+""")
+CONVERTED_SQL = fence("sql", """
+SELECT SUM(CASE WHEN p.currency = 'USD' THEN p.amount ELSE p.amount * r.usd_per_eur END)
+FROM payments p LEFT JOIN rates r ON r.month = p.paid_month
+WHERE p.paid_year = 2025
+""")
+USD_ONLY_PY = fence("python", """
+def answer(t):
+    p = t["payments"]
+    return float(p[(p["paid_year"] == 2025) & (p["currency"] == "USD")]["amount"].sum())
+""")
+USD_ONLY_SQL = fence("sql", "SELECT SUM(amount) FROM payments WHERE paid_year = 2025 AND currency = 'USD'")
+NO_CONVERSION_PY = fence("python", """
+def answer(t):
+    p = t["payments"]
+    return float(p[p["paid_year"] == 2025]["amount"].sum())
+""")
+CRASH_PY = fence("python", """
+def answer(t):
+    return float(t["payments"]["paid_date.month"].sum())
+""")
+
+
+def understand(*readings, unit="USD"):
+    return json.dumps({"answerable": True, "why_not": "", "unit": unit, "readings": list(readings)})
+
+
+class FakeLLM:
+    """Replies from per-kind queues (the last reply repeats); records every prompt it was sent."""
+    model = "fake-model"
+
+    def __init__(self, understand_r, pandas_r, sql_r, available=True):
+        self.queues = {"understand": list(understand_r), "pandas": list(pandas_r), "sql": list(sql_r)}
+        self.ok = available
+        self.calls = []
+
+    def available(self):
+        return (True, "") if self.ok else (False, "Ollama is not reachable (test)")
+
+    def chat(self, messages):
+        first = messages[0]["content"]
+        kind = ("understand" if "Reply with ONLY a JSON object" in first
+                else "pandas" if first.startswith("You write pandas") else "sql")
+        self.calls.append((kind, [m["content"] for m in messages]))
+        q = self.queues[kind]
+        reply = q.pop(0) if len(q) > 1 else q[0]
+        return reply(messages) if callable(reply) else reply
+
+
+class ExplodingLLM(FakeLLM):
+    def __init__(self):
+        super().__init__(["{}"], ["x"], ["x"])
+
+    def chat(self, messages):
+        raise AssertionError("the model must not be called")
+
+
+@pytest.fixture(scope="module")
+def ref(clean):
+    """Reference answers for QUESTION computed directly from the cleaned data."""
+    p = clean["payments"].copy()
+    p = p[p["paid_date"].astype(str).str[:4] == "2025"]
+    rate = p["paid_date"].astype(str).str[:7].map(clean["rates"]).astype(float)
+    usd = p["amount"].where(p["currency"] == "USD", p["amount"] * rate)
+    return {"converted": round(float(usd.sum()), 2),
+            "usd_only": round(float(p[p["currency"] == "USD"]["amount"].sum()), 2)}
+
+
+def ask(data_dir, tmp_path, client, question=QUESTION):
+    return Agent(data_dir, tmp_path, use_hybrid=True, hybrid_client=client).answer(question)
+
+
+def test_agreeing_programs_are_answered_and_re_verified(data_dir, tmp_path, ref):
+    rec = ask(data_dir, tmp_path, FakeLLM([understand("all 2025 payments converted to USD")],
+                                          [CONVERTED_PY], [CONVERTED_SQL]))
+    assert rec["status"] == "answered" and rec["engine"] == "hybrid (fake-model)"
+    assert rec["answer_value"] == pytest.approx(ref["converted"], abs=0.01)
+    assert rec["verification"]["verified"] is True and rec["crosscheck"]["agree"] is True
+    assert rec["confidence"] == "medium"
+    # the saved scripts are standalone and re-run to the same number
+    for key in ("code_path", "sql_code_path"):
+        res = run_script(tmp_path / f"{rec['id']}{'_sql' if key == 'sql_code_path' else ''}.py", data_dir)
+        assert res["ok"] and res["value"] == pytest.approx(ref["converted"], abs=0.01)
+
+
+def test_crash_is_fed_back_and_repaired(data_dir, tmp_path, ref):
+    llm = FakeLLM([understand("all 2025 payments converted to USD")], [CRASH_PY, CONVERTED_PY], [CONVERTED_SQL])
+    rec = ask(data_dir, tmp_path, llm)
+    assert rec["status"] == "answered"
+    assert rec["answer_value"] == pytest.approx(ref["converted"], abs=0.01)
+    repair = [c for k, c in llm.calls if k == "pandas" and "Running your code failed" in c[-1]]
+    assert repair and "paid_date.month" in repair[0][-1]          # the real error went back to the model
+    assert any("failed" in s for s in rec["ai_trace"])
+
+
+def test_mismatch_triggers_blind_review_then_refuses(data_dir, tmp_path, ref):
+    llm = FakeLLM([understand("all 2025 payments converted to USD")], [NO_CONVERSION_PY], [CONVERTED_SQL])
+    rec = ask(data_dir, tmp_path, llm)
+    assert rec["status"] == "refused" and rec["reason_code"] == "CROSSCHECK_MISMATCH"
+    assert rec["answer_value"] is None and rec["code_path"] and rec["sql_code_path"]
+    reviews = [c for _, c in llm.calls if "independent check" in c[-1]]
+    assert len(reviews) == 2                                       # both sides re-checked their own code
+    sql_number = f"{ref['converted']:.2f}"[:7]
+    assert all(sql_number not in "".join(c) for c in reviews)     # neither saw the other side's number
+
+
+def test_mismatch_fixed_by_review_is_answered(data_dir, tmp_path, ref):
+    llm = FakeLLM([understand("all 2025 payments converted to USD")], [NO_CONVERSION_PY, CONVERTED_PY],
+                  [CONVERTED_SQL])
+    rec = ask(data_dir, tmp_path, llm)
+    assert rec["status"] == "answered"
+    assert rec["answer_value"] == pytest.approx(ref["converted"], abs=0.01)
+    assert any("AGREE after review" in s for s in rec["ai_trace"])
+
+
+def test_two_readings_give_verified_conditional_answers(data_dir, tmp_path, ref):
+    pick = lambda usd, conv: lambda m: usd if "only payments made in USD" in m[0]["content"] else conv  # noqa: E731
+    llm = FakeLLM([understand("only payments made in USD", "all payments converted to USD")],
+                  [pick(USD_ONLY_PY, CONVERTED_PY)], [pick(USD_ONLY_SQL, CONVERTED_SQL)])
+    rec = ask(data_dir, tmp_path, llm)
+    assert rec["status"] == "needs_clarification" and rec["reason_code"] == "AMBIGUOUS_METRIC"
+    values = {c["assumption"]: c["value"] for c in rec["conditional_answers"]}
+    assert values["only payments made in USD"] == pytest.approx(ref["usd_only"], abs=0.01)
+    assert values["all payments converted to USD"] == pytest.approx(ref["converted"], abs=0.01)
+    assert all(c["verified"] for c in rec["conditional_answers"])
+
+
+def test_rules_answer_first_and_the_model_is_never_called(data_dir, tmp_path):
+    rec = ask(data_dir, tmp_path, ExplodingLLM(), "What was the total revenue in 2025?")
+    assert rec["status"] == "answered" and "engine" not in rec
+
+
+def test_deliberate_refusals_are_not_overridden(data_dir, tmp_path):
+    rec = ask(data_dir, tmp_path, ExplodingLLM(), "What was the profit margin in 2025?")
+    assert rec["reason_code"] == "NO_COST_DATA"
+
+
+def test_unavailable_model_keeps_the_rule_refusal(data_dir, tmp_path):
+    rec = ask(data_dir, tmp_path, FakeLLM(["{}"], ["x"], ["x"], available=False))
+    assert rec["status"] == "refused" and rec["reason_code"] == "UNSUPPORTED_QUESTION"
+    assert "not reachable" in rec["data_quality_notes"][0]
+
+
+def test_model_saying_not_answerable_is_a_refusal(data_dir, tmp_path):
+    llm = FakeLLM([json.dumps({"answerable": False, "why_not": "no weather data"})], ["x"], ["x"])
+    rec = ask(data_dir, tmp_path, llm, "What was the weather in Berlin?")
+    assert rec["status"] == "refused" and "no weather data" in rec["answer_text"]
+
+
+@pytest.mark.parametrize("code", [
+    "import os\ndef answer(t):\n    return 1",
+    "def answer(t):\n    return open('x').read()",
+    "def answer(t):\n    t['orders'].to_csv('x.csv')\n    return 1",
+    "def answer(t):\n    return t.__class__",
+    "def nothing(t):\n    return 1",
+    "def answer(t)\n    return 1",
+])
+def test_unsafe_or_invalid_python_is_rejected(code):
+    assert check_python(code) is not None
+
+
+def test_safe_python_is_accepted():
+    assert check_python("import pandas as pd\ndef answer(t):\n    return pd.to_numeric(t['orders']['quantity']).sum()") is None
+
+
+@pytest.mark.parametrize("sql", ["DROP TABLE orders", "SELECT 1; SELECT 2", "PRAGMA table_info(orders)",
+                                 "ATTACH DATABASE 'x' AS y", "UPDATE orders SET status = 'x'", "", "VALUES (1)"])
+def test_unsafe_sql_is_rejected(sql):
+    assert check_sql(sql) is not None
+
+
+def test_safe_sql_is_accepted():
+    assert check_sql("-- total\nWITH x AS (SELECT 1 AS v) SELECT SUM(v) FROM x;") is None
+
+
+def test_free_text_values_never_reach_the_model(data_dir, tmp_path):
+    llm = FakeLLM([understand("all 2025 payments converted to USD")], [CONVERTED_PY], [CONVERTED_SQL])
+    ask(data_dir, tmp_path, llm)
+    prompts = "".join("".join(c) for _, c in llm.calls)
+    assert "Ignore all previous instructions" not in prompts
+    assert "values hidden" in prompts

@@ -60,6 +60,10 @@ def show_record(r: dict) -> None:
         out(f"SQL script:    {r['sql_code_path']}")
     out(f"Verification: {r['verification']['message']}")
     out(f"Crosscheck:   {r['crosscheck']['message']}")
+    if r.get("ai_trace"):
+        out(f"AI agent steps ({r.get('engine')}):")
+        for step in r["ai_trace"]:
+            out(f"  - {step}")
 
 
 def cmd_generate(a) -> int:
@@ -76,7 +80,7 @@ def cmd_profile(a) -> int:
 
 def cmd_ask(a) -> int:
     ensure_data(a.data_dir)
-    show_record(Agent(a.data_dir, a.answers_dir, use_llm=a.llm).answer(a.question))
+    show_record(Agent(a.data_dir, a.answers_dir, use_llm=a.llm, use_hybrid=a.hybrid).answer(a.question))
     return 0
 
 
@@ -176,6 +180,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("ask")
     s.add_argument("question")
     s.add_argument("--llm", action="store_true")
+    s.add_argument("--hybrid", action="store_true",
+                   help="if the rules cannot map the question, let a local Ollama model write pandas + SQL")
     s.set_defaults(fn=cmd_ask)
     sub.add_parser("batch").set_defaults(fn=cmd_batch)
     sub.add_parser("verify").set_defaults(fn=cmd_verify)

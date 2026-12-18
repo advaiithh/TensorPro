@@ -43,6 +43,37 @@ CLI commands (`python -m pda.cli ...`): `generate [--seed N] [--mess X]`, `profi
 `score` and `verify` exit non-zero on any failure. Generated scripts run standalone, for example
 `python answers/Q001.py --data-dir data` and `python answers/Q001_sql.py --data-dir data`.
 
+## Hybrid mode: a local LLM behind the rules
+
+Rules first, a local model second, the verifier always last (`pda/hybrid.py`, `pda/llm_view.py`).
+
+1. The rule-based parser answers everything it can map. Deliberate refusals (no cost data, forecasts, unsupported
+   currencies, ...) are never overridden.
+2. Only when the rules return `UNSUPPORTED_QUESTION`, a local model served by Ollama (default `qwen3.5:4b`) states
+   its reading of the question (two readings if it judges the question ambiguous) and writes a pandas program and,
+   in a separate conversation, a SQL program.
+3. Each program is checked statically (no file, OS or network access; one read-only SELECT), run in a subprocess
+   with a timeout, and on a crash the error plus the real column names go back to the model to repair its own code
+   (up to 2 repairs).
+4. If both run but disagree, each side re-checks its own code without seeing the other side's number. Still
+   different: the answer is withheld (`CROSSCHECK_MISMATCH`).
+5. Agreeing scripts are saved as standalone files and re-run in fresh processes like every rule-based answer.
+
+The model sees column names, types and example values only; free-text values (product and customer names) are
+hidden, so instructions planted in data cells never reach it.
+
+```
+ollama pull qwen3.5:4b
+python -m pda.cli ask --hybrid "How much have customers paid in US dollars in 2025?"
+python ui/server.py        # then tick "Use local AI" on the Ask tab
+```
+
+Settings: `PDA_OLLAMA_MODEL` (default `qwen3.5:4b`), `PDA_OLLAMA_HOST` (default `http://127.0.0.1:11434`).
+Tests use a scripted fake model (`tests/test_hybrid.py`), so the suite needs no Ollama.
+Limits: a 4B model on a laptop CPU takes about 1-3 minutes per question and often needs a repair; it may miss an
+ambiguity a person would flag (the reading it used is always shown); agreement of two programs is strong evidence,
+not proof, because both follow the same reading.
+
 ## Layout
 
 ```

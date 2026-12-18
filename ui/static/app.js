@@ -140,9 +140,15 @@ function resultCard(resp) {
   const head = h("div", { class: "card" },
     h("div", { class: "row" }, h("span", { class: "badge " + cls, text: label }),
       h("span", { class: "muted", text: "Confidence: " + rec.confidence + "  |  " + resp.elapsed + " s  |  record " + rec.id })));
+  if (rec.engine) head.firstChild.append(h("span", { class: "badge b-info", text: "AI-WRITTEN CODE: " + rec.engine }));
   if (rec.status === "answered") head.append(valueView(rec.answer_value, rec.unit));
   head.append(h("p", { text: rec.answer_text }));
   parts.push(head);
+  if (rec.ai_trace && rec.ai_trace.length) {
+    parts.push(h("div", { class: "card" }, h("h3", { text: "AI agent steps" }),
+      h("p", { class: "muted", text: "The rules could not map this question, so a local model wrote a pandas program and, in a separate conversation, a SQL program. Errors were fed back for repair; a disagreement made each side re-check its own code without seeing the other side's number." }),
+      h("ol", {}, rec.ai_trace.map((s) => h("li", { text: s })))));
+  }
 
   if (rec.status !== "answered" && rec.reason_code) {
     parts.push(h("div", { class: "card" }, h("h3", { text: "Why not a plain answer" }),
@@ -237,7 +243,7 @@ async function ask(text) {
   const tick = () => { $("spin-text").textContent = "Working ... " + Math.floor((Date.now() - t0) / 1000) + " s"; };
   tick(); timer = setInterval(tick, 500);
   try {
-    const resp = await api("/api/ask", { question: text, compare: $("compare").checked });
+    const resp = await api("/api/ask", { question: text, compare: $("compare").checked, ai: $("use-ai").checked });
     history.unshift(resp); renderHistory(); show(resp);
   } catch (e) { showError(e.message); }
   clearInterval(timer);
@@ -245,6 +251,17 @@ async function ask(text) {
 }
 $("ask-btn").addEventListener("click", () => ask());
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
+
+async function loadAiStatus() {
+  try {
+    const s = await api("/api/ai/status");
+    $("use-ai-label").textContent = s.available
+      ? "Use local AI (" + s.model + ") when the rules cannot answer"
+      : "Local AI unavailable: " + s.why;
+    $("use-ai").disabled = !s.available;
+  } catch (e) { $("use-ai-label").textContent = "Local AI status unknown"; }
+}
+loadAiStatus();
 
 async function loadExamples() {
   const data = await api("/api/examples");
