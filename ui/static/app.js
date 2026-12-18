@@ -129,80 +129,139 @@ function codePanel(resp) {
     } catch (e) { result.textContent = e.message; }
     rerun.disabled = false;
   } });
-  return h("div", { class: "card" }, h("h3", { text: "Code that produced this number" }), tabs,
+  return h("div", {}, tabs,
     h("div", { class: "row" }, copy, rerun), result, out);
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function periodLabel(p) {
+  if (!p || typeof p !== "object") return String(p);
+  if (p.kind === "all") return "all data (2024-2025)";
+  if (p.kind === "year") return String(p.year);
+  if (p.kind === "quarter") return "Q" + p.q + " " + p.year;
+  if (p.kind === "month") return MONTHS[(p.month || 1) - 1] + " " + p.year;
+  return JSON.stringify(p);
+}
+/* "How we read your question": the parsed parameters as small chips (rules) or the AI reading (hybrid). */
+function readingChips(rec) {
+  let params = null;
+  try { params = JSON.parse((rec.evidence || {}).filters || "null"); } catch (e) { params = null; }
+  const chips = [];
+  if (params && typeof params === "object") {
+    for (const [k, v] of Object.entries(params)) {
+      if (v === null || v === undefined || v === "" || k === "relative_phrase") continue;
+      if (k === "filters") { for (const [fk, fv] of Object.entries(v || {})) chips.push(fk + ": " + fv); continue; }
+      if (k.startsWith("period")) chips.push((k === "period" ? "period" : k.replace("_", " ")) + ": " + periodLabel(v));
+      else if (k === "top1") { if (v) chips.push("highest only"); }
+      else chips.push(k + ": " + v);
+    }
+  } else if ((rec.evidence || {}).filters && rec.engine) {
+    chips.push("AI reading: " + rec.evidence.filters);
+  }
+  if (!chips.length) return null;
+  return h("div", { class: "chips" }, h("span", { class: "muted", text: "How the question was read:" }),
+    chips.map((c) => h("span", { class: "chip", text: c })));
+}
+function plainReason(rec) {
+  const t = rec.answer_text || "";
+  return t.replace(/^I can't determine this from the data: /, "").split(" To make this answerable:")[0]
+    .replace(/^I need a clarification before answering: /, "").split(" Verified answers for each")[0];
+}
+function compactValue(v, unit) {
+  if (Array.isArray(v) && v.length && Array.isArray(v[0])) return v.map((r) => r[0] + ": " + fmt(r[1])).join(", ");
+  if (Array.isArray(v)) return v[0] + ": " + fmt(v[1]) + (unit ? " " + unit : "");
+  return fmt(v) + (unit ? " " + unit : "");
+}
+function section(title, open, ...kids) {
+  return h("details", { class: "section", open: open || null }, h("summary", { text: title }), ...kids);
+}
+const HEAD = {
+  answered: ["ANSWERED", "b-ok", "Verified answer"],
+  needs_clarification: ["NEEDS CLARIFICATION", "b-warn", "Your question can be read in more than one way"],
+  refused: ["NOT ANSWERED", "b-bad", "This cannot be answered reliably from the data"],
+};
+
 function resultCard(resp) {
   const rec = resp.record;
-  const [label, cls] = STATUS[rec.status] || [String(rec.status).toUpperCase(), "b-info"];
-  const parts = [];
-  const head = h("div", { class: "card" },
-    h("div", { class: "row" }, h("span", { class: "badge " + cls, text: label }),
-      h("span", { class: "muted", text: "Confidence: " + rec.confidence + "  |  " + resp.elapsed + " s  |  record " + rec.id })));
-  if (rec.engine) head.firstChild.append(h("span", { class: "badge b-info", text: "AI-WRITTEN CODE: " + rec.engine }));
-  if (rec.status === "answered") head.append(valueView(rec.answer_value, rec.unit));
-  head.append(h("p", { text: rec.answer_text }));
-  parts.push(head);
-  if (rec.ai_trace && rec.ai_trace.length) {
-    parts.push(h("div", { class: "card" }, h("h3", { text: "AI agent steps" }),
-      h("p", { class: "muted", text: "The rules could not map this question, so a local model wrote a pandas program and, in a separate conversation, a SQL program. Errors were fed back for repair; a disagreement made each side re-check its own code without seeing the other side's number." }),
-      h("ol", {}, rec.ai_trace.map((s) => h("li", { text: s })))));
-  }
+  const [label, cls, headline] = HEAD[rec.status] || [String(rec.status).toUpperCase(), "b-info", ""];
+  const conf = rec.confidence ? rec.confidence.charAt(0).toUpperCase() + rec.confidence.slice(1) : "";
 
-  if (rec.status !== "answered" && rec.reason_code) {
-    parts.push(h("div", { class: "card" }, h("h3", { text: "Why not a plain answer" }),
-      h("p", {}, h("b", { text: "Reason code: " }), rec.reason_code),
-      h("p", {}, h("b", { text: "What would make this answerable: " }), rec.remedy || "(none)")));
+  /* ---- 1. summary card: the standard, always-the-same part ---- */
+  const top = h("div", { class: "card summary s-" + rec.status },
+    h("div", { class: "row" }, h("span", { class: "badge " + cls, text: label }),
+      rec.engine ? h("span", { class: "badge b-info", text: "AI-written code (" + rec.engine.replace(/^hybrid \(|\)$/g, "") + ")" }) : null,
+      h("span", { class: "muted", text: "Confidence: " + conf + "  |  " + resp.elapsed + " s  |  record " + rec.id })),
+    h("p", { class: "q" }, h("span", { class: "muted", text: "Question: " }), rec.question),
+    h("h3", { class: "headline", text: headline }));
+  if (rec.status === "answered") {
+    top.append(valueView(rec.answer_value, rec.unit), h("p", { class: "plain", text: rec.answer_text }));
+  } else {
+    top.append(h("p", { class: "plain", text: plainReason(rec) }));
   }
-  if (rec.clarification_options && rec.clarification_options.length) {
-    parts.push(h("div", { class: "card" }, h("h3", { text: "Options" }),
-      h("ul", { class: "plain" }, rec.clarification_options.map((o) => h("li", { text: o })))));
+  if (rec.status === "needs_clarification" && rec.conditional_answers && rec.conditional_answers.length) {
+    top.append(h("div", { class: "table-wrap" }, h("table", {},
+      h("tr", {}, ["Reading", "Answer", "Checked"].map((t) => h("th", { text: t }))),
+      rec.conditional_answers.map((c) => h("tr", {},
+        h("td", {}, h("b", { text: c.label }), h("div", { class: "muted", text: c.assumption })),
+        h("td", { class: "num" }, h("b", { text: compactValue(c.value, c.unit) })),
+        h("td", {}, checkBadge(c.verified, "verified", "not verified", "not verified")))))));
   }
-  if (rec.conditional_answers && rec.conditional_answers.length) {
-    parts.push(h("div", { class: "card" }, h("h3", { text: "Verified answers for each interpretation" }),
-      rec.conditional_answers.map((c) => h("div", { class: "card" },
-        h("div", { class: "row" }, h("b", { text: c.label }),
-          checkBadge(c.verified, "Re-run verified", "not verified", "not verified")),
-        valueView(c.value, c.unit), h("p", { class: "muted", text: "Assumption: " + c.assumption })))));
+  if (rec.status !== "answered" && rec.remedy) {
+    top.append(h("div", { class: "remedy" }, h("b", { text: "What would make it answerable: " }), rec.remedy,
+      rec.reason_code ? h("span", { class: "muted", text: "  (reason code " + rec.reason_code + ")" }) : null));
   }
-  if (rec.assumptions && rec.assumptions.length) {
-    parts.push(h("div", { class: "card" }, h("h3", { text: "Assumptions" }),
-      h("ul", { class: "plain" }, rec.assumptions.map((a) => h("li", { text: a })))));
+  const chips = readingChips(rec);
+  if (chips) top.append(chips);
+  if (rec.code_path) {
+    const v = rec.verification || {}, k = rec.crosscheck || {};
+    top.append(h("div", { class: "checks" },
+      checkBadge(v.verified, "Re-run reproduced the number", "Re-run did not reproduce", "no re-run"),
+      checkBadge(k.agree, "pandas and SQL agree", "pandas and SQL disagree", "no SQL check"),
+      k.sql_value !== null && k.sql_value !== undefined
+        ? h("span", { class: "muted", text: "pandas " + fmt(rec.answer_value) + "  =  SQL " + fmt(k.sql_value) }) : null));
   }
-  if (rec.alternatives && rec.alternatives.length) {
-    parts.push(h("div", { class: "card" }, h("h3", { text: "Other readings (computed with code)" }),
-      h("div", { class: "table-wrap" }, h("table", {}, h("tr", {}, h("th", { text: "Reading" }), h("th", { text: "Value" })),
+  const parts = [top];
+
+  /* ---- 2. details, folded ---- */
+  if ((rec.assumptions && rec.assumptions.length) || (rec.alternatives && rec.alternatives.length)) {
+    const kids = [];
+    if (rec.assumptions && rec.assumptions.length) kids.push(h("ul", { class: "plain" }, rec.assumptions.map((a) => h("li", { text: a }))));
+    if (rec.alternatives && rec.alternatives.length) {
+      kids.push(h("p", {}, h("b", { text: "Other readings (computed with code)" })), h("div", { class: "table-wrap" }, h("table", {},
+        h("tr", {}, h("th", { text: "Reading" }), h("th", { text: "Value" })),
         rec.alternatives.map((a) => h("tr", {}, h("td", { text: a.label }),
-          h("td", { class: "num", text: Array.isArray(a.value) ? JSON.stringify(a.value) : fmt(a.value) })))))));
+          h("td", { class: "num", text: Array.isArray(a.value) ? JSON.stringify(a.value) : fmt(a.value) }))))));
+    }
+    parts.push(section("Assumptions and other readings", false, ...kids));
   }
   if ((rec.health && rec.health.length) || (rec.caveats && Object.keys(rec.caveats).length) || (rec.data_quality_notes || []).length) {
-    const c = h("div", { class: "card" }, h("h3", { text: "Data health touching this answer" }));
+    const kids = [];
     if (rec.health && rec.health.length) {
-      c.append(h("ul", { class: "plain" }, rec.health.map((x) => h("li", {}, sevChip(x.severity), " ",
+      kids.push(h("ul", { class: "plain" }, rec.health.map((x) => h("li", {}, sevChip(x.severity), " ",
         h("b", { text: x.issue }), " - " + x.count + " rows. Handled: " + x.how_handled))));
     }
     const cav = rec.caveats || {};
     if (Object.keys(cav).length) {
-      c.append(h("p", {}, h("b", { text: "Caveat counts: " }),
+      kids.push(h("p", {}, h("b", { text: "Caveat counts: " }),
         Object.keys(cav).sort().map((k) => k + " = " + (Array.isArray(cav[k]) ? (cav[k].join(", ") || "none") : cav[k])).join(";  ")));
     }
-    if ((rec.data_quality_notes || []).length) {
-      c.append(h("ul", { class: "plain" }, rec.data_quality_notes.map((n) => h("li", { text: n }))));
-    }
-    parts.push(c);
+    if ((rec.data_quality_notes || []).length) kids.push(h("ul", { class: "plain" }, rec.data_quality_notes.map((n) => h("li", { text: n }))));
+    parts.push(section("Data cleaning applied to this answer", false, ...kids));
   }
-  if (rec.status === "answered" || rec.code_path) {
+  if (rec.ai_trace && rec.ai_trace.length) {
+    parts.push(section("AI agent steps", false,
+      h("p", { class: "muted", text: "The rules could not map this question, so a local model wrote a pandas program and, in a separate conversation, a SQL program. Errors went back to the model for repair; a disagreement made each side re-check its own code without seeing the other side's number." }),
+      h("ol", {}, rec.ai_trace.map((s) => h("li", { text: s })))));
+  }
+  if (rec.code_path) {
     const v = rec.verification || {}, k = rec.crosscheck || {};
-    parts.push(h("div", { class: "card" }, h("h3", { text: "Proof checks" }),
-      h("div", { class: "check" }, checkBadge(v.verified, "Re-run verified", "Re-run did not reproduce", "no code run"),
-        h("span", { class: "muted", text: v.message + (v.reproduced_value !== null && v.reproduced_value !== undefined ? " (reproduced: " + JSON.stringify(v.reproduced_value) + ")" : "") })),
-      h("div", { class: "check" }, checkBadge(k.agree, "SQL crosscheck agrees", "SQL crosscheck disagrees", "no SQL run"),
-        h("span", { class: "muted", text: k.message + (k.sql_value !== null && k.sql_value !== undefined ? " (SQL: " + JSON.stringify(k.sql_value) + ", pandas: " + JSON.stringify(rec.answer_value) + ")" : "") }))));
+    parts.push(section("Proof checks in detail", false,
+      h("p", { text: "Re-run: " + (v.message || "") + (v.reproduced_value !== null && v.reproduced_value !== undefined ? " (reproduced: " + JSON.stringify(v.reproduced_value) + ")" : "") }),
+      h("p", { text: "Cross-check: " + (k.message || "") })));
   }
   const code = codePanel(resp);
-  if (code) parts.push(code);
-  parts.push(h("details", {}, h("summary", { text: "Raw record (JSON)" }), h("pre", { tabindex: "0", text: JSON.stringify(rec, null, 2) })));
+  if (code) parts.push(section("Code that produced this number (pandas and SQL)", false, code));
+  parts.push(section("Raw record (JSON)", false, h("pre", { tabindex: "0", text: JSON.stringify(rec, null, 2) })));
   return h("div", {}, parts);
 }
 

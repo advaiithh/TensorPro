@@ -86,3 +86,19 @@ details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; }
 .filter button[aria-pressed=true] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .pass { color: var(--ok-fg); font-weight: 700; } .fail { color: var(--bad-fg); font-weight: 700; }
 [hidden] { display: none !important; }
+
+/* answer card: one standard summary, details folded below */
+.summary { border-left: 6px solid var(--line); }
+.summary.s-answered { border-left-color: var(--ok-fg); }
+.summary.s-needs_clarification { border-left-color: var(--warn-fg); }
+.summary.s-refused { border-left-color: var(--bad-fg); }
+.summary .q { margin: 10px 0 2px; font-size: 1.05rem; }
+.summary .headline { margin: 6px 0; font-size: 1.1rem; }
+.summary .plain { margin: 6px 0; }
+.remedy { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: var(--info-bg); color: var(--info-fg); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
+.chip { padding: 2px 10px; border-radius: 999px; background: var(--code-bg); border: 1px solid var(--line); font-size: .85rem; }
+.checks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+details.section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 0 14px; }
+details.section > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+details.section[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
