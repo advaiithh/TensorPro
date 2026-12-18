@@ -225,3 +225,10 @@ def test_unresponsive_model_is_a_refusal_not_a_crash(data_dir, tmp_path):
 
     rec = ask(data_dir, tmp_path, DeadLLM(["{}"], ["x"], ["x"]))
     assert rec["status"] == "refused" and "stopped responding" in rec["answer_text"]
+
+
+@pytest.mark.parametrize("call", ["np.savetxt('x.txt', [1])", "np.loadtxt('secret.txt')", "np.load('x.npy')",
+                                  "np.fromfile('x')", "pd.HDFStore('x.h5')"])
+def test_file_io_in_ai_code_is_rejected(call):
+    code = f"import numpy as np\nimport pandas as pd\ndef answer(t):\n    {call}\n    return 1"
+    assert "not allowed" in check_python(code)
