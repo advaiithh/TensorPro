@@ -42,6 +42,8 @@ BANNED_CALLS = {"eval", "exec", "open", "compile", "__import__", "input", "break
                 "vars", "getattr", "setattr", "delattr"}
 SAFE_TO_METHODS = {"to_numeric", "to_datetime", "to_period", "to_timestamp", "to_list", "to_dict", "to_numpy",
                    "to_frame"}
+FILE_ATTRS = {"save", "savez", "savez_compressed", "savetxt", "load", "loadtxt", "genfromtxt", "fromfile",
+              "tofile", "memmap", "DataSource", "HDFStore", "ExcelWriter", "ExcelFile", "system", "popen"}
 SQL_BANNED = re.compile(r"\b(attach|detach|pragma|insert|update|delete|drop|create|alter|vacuum|load_extension)\b",
                         re.IGNORECASE)
 
@@ -123,6 +125,8 @@ def check_python(code: str) -> str | None:
         if isinstance(node, ast.Name) and node.id in BANNED_CALLS:
             return f"{node.id} is not allowed"
         if isinstance(node, ast.Attribute):
+            if node.attr in FILE_ATTRS:
+                return f"{node.attr} is not allowed (no file access; use the tables in t)"
             if node.attr.startswith("__"):
                 return "double-underscore attributes are not allowed"
             if (node.attr.startswith("read_") or node.attr.startswith("to_")) and node.attr not in SAFE_TO_METHODS:
