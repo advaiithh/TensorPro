@@ -137,3 +137,19 @@ def test_nothing_outside_ui_and_ui_runs_was_touched():
     before = json.loads((ROOT / "ui_runs" / "_manifest_before.json").read_text(encoding="utf-8"))
     now = _manifest_tool.build()
     assert now == before
+
+
+def test_cross_site_and_non_json_posts_are_refused(base):
+    import urllib.error
+    import urllib.request
+
+    body = json.dumps({"question": "How many orders in 2025?"}).encode("utf-8")
+    for headers in ({"Content-Type": "text/plain"},
+                    {"Content-Type": "application/json", "Origin": "http://evil.example"}):
+        req = urllib.request.Request(base + "/api/ask", data=body, headers=headers)
+        try:
+            urllib.request.urlopen(req, timeout=30)
+            code = 200
+        except urllib.error.HTTPError as e:
+            code = e.code
+        assert code == 403, headers

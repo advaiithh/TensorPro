@@ -55,9 +55,19 @@ def make_handler(service: Service):
         def _error(self, code: int, msg: str) -> None:
             self._json(code, {"error": msg})
 
+        def _same_origin(self) -> bool:
+            """Block cross-site requests: JSON content type (forces a CORS preflight) and our own Origin."""
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            origin = self.headers.get("Origin")
+            port = self.server.server_address[1]
+            allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+            return ctype == "application/json" and (origin is None or origin in allowed)
+
         def _body(self) -> dict:
+            if not self._same_origin():
+                raise PermissionError("Cross-site or non-JSON request refused.")
             n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BODY:
+            if n < 0 or n > MAX_BODY:
                 raise ValueError("Request too large.")
             raw = self.rfile.read(n) if n else b"{}"
             data = json.loads(raw.decode("utf-8") or "{}")

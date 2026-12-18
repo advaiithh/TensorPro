@@ -85,3 +85,4 @@ pre.diff .add { color: var(--ok-fg); } pre.diff .del { color: var(--bad-fg); }
 details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; }
 .filter button[aria-pressed=true] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .pass { color: var(--ok-fg); font-weight: 700; } .fail { color: var(--bad-fg); font-weight: 700; }
+[hidden] { display: none !important; }

@@ -10,8 +10,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pda import config
 
 
+SAFE_ENV_KEYS = {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE",
+                 "LANG", "LC_ALL", "PDA_WORKERS"}
+
+
 def _env() -> dict:
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    """Minimal environment for generated (possibly LLM-written) scripts: no API keys or other secrets."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in SAFE_ENV_KEYS}
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
