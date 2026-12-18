@@ -103,7 +103,8 @@ def load_clean(data_dir):
                      + "; carried forward the latest earlier month (rule 6)")
 
     payments = read_table(d / "payments.csv")
-    payments["amount"] = payments["amount"].astype(float)
+    payments["amount"] = pd.to_numeric(payments["amount"], errors="coerce")
+    payments["currency"] = payments["currency"].fillna("").str.strip().str.upper()
     finance = read_table(d / "finance_summary.csv")
     finance["month"] = finance["month"].str.strip()
     finance["reported_revenue_usd"] = finance["reported_revenue_usd"].astype(float)
@@ -117,10 +118,18 @@ def load_clean(data_dir):
         notes.append(f"{int(bad.sum())} orders with unparseable dates dropped from all results")
     orders = orders[~bad].copy()
 
+    # numbers: a blank or non-numeric quantity drops the row instead of crashing every answer
+    qty = pd.to_numeric(orders["quantity"], errors="coerce")
+    bad_qty = qty.isna() | (qty <= 0)
+    stats["bad_quantity_rows"] = int(bad_qty.sum())
+    if bad_qty.any():
+        notes.append(f"{int(bad_qty.sum())} orders with a missing or invalid quantity dropped from all results")
+    orders = orders[~bad_qty].copy()
+
     # prices (rule 4)
-    orders["currency"] = orders["currency"].str.strip().str.upper()
-    orders["quantity"] = orders["quantity"].astype(int)
-    orders["unit_price"] = orders["unit_price"].astype(float)
+    orders["currency"] = orders["currency"].fillna("").str.strip().str.upper()
+    orders["quantity"] = qty[~bad_qty].astype(int)
+    orders["unit_price"] = pd.to_numeric(orders["unit_price"], errors="coerce")
     list_price = orders["product_id"].map(dict(zip(products["product_id"], products["list_price_usd"])))
     missing = orders["unit_price"].isna()
     fillable = missing & (orders["currency"] == "USD")
@@ -131,6 +140,14 @@ def load_clean(data_dir):
     notes.append(f"{stats['price_filled_rows']} missing USD unit prices filled from list_price_usd (rule 4)")
     if stats["price_unfilled_rows"]:
         notes.append(f"{stats['price_unfilled_rows']} non-USD orders with missing price excluded from money sums (rule 4)")
+
+    # currencies other than USD/EUR have no rate: never count them as dollars
+    unknown_ccy = ~orders["currency"].isin(["USD", "EUR"])
+    stats["unknown_currency_rows"] = int(unknown_ccy.sum())
+    if unknown_ccy.any():
+        codes = ", ".join(sorted(set(orders.loc[unknown_ccy, "currency"]) - {""})) or "blank"
+        notes.append(f"{int(unknown_ccy.sum())} orders in unsupported currencies ({codes}) excluded from money sums")
+        orders.loc[unknown_ccy, "unit_price"] = np.nan
 
     # periods and FX (rule 6)
     orders["order_month"] = orders["order_date"].dt.strftime("%Y-%m")

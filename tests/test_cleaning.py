@@ -132,3 +132,35 @@ def test_source_is_standalone():
     assert "from __future__" not in src
     assert "import pda" not in src and "from pda" not in src
     assert "_tr" + "uth" not in src
+
+
+def _copy_with_order_edit(data_dir, tmp_path, column, value):
+    import shutil
+
+    d = tmp_path / "data"
+    shutil.copytree(data_dir, d, ignore=shutil.ignore_patterns("_truth"))
+    lines = (d / "orders.csv").read_text(encoding="utf-8").splitlines()
+    header = lines[0].split(",")
+    row = lines[1].split(",")
+    row[header.index("order_id")] = "OEDIT1"
+    row[header.index(column)] = value
+    (d / "orders.csv").write_text("\n".join(lines + [",".join(row)]) + "\n", encoding="utf-8")
+    return d
+
+
+def test_unknown_currency_is_never_counted_as_dollars(data_dir, tmp_path):
+    from pda.cleaning import load_clean
+
+    d = load_clean(_copy_with_order_edit(data_dir, tmp_path, "currency", "GBP"))
+    row = d["orders"][d["orders"]["order_id"] == "OEDIT1"].iloc[0]
+    assert row["revenue_usd"] != row["revenue_usd"]          # NaN: excluded from money sums
+    assert d["stats"]["unknown_currency_rows"] == 1
+    assert any("unsupported currencies (GBP)" in n for n in d["notes"])
+
+
+def test_blank_quantity_drops_the_row_instead_of_crashing(data_dir, tmp_path):
+    from pda.cleaning import load_clean
+
+    d = load_clean(_copy_with_order_edit(data_dir, tmp_path, "quantity", ""))
+    assert "OEDIT1" not in set(d["orders"]["order_id"])
+    assert d["stats"]["bad_quantity_rows"] == 1
