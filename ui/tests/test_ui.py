@@ -130,13 +130,16 @@ def test_ascii_only_sources():
         f.read_bytes().decode("ascii")
 
 
-def test_nothing_outside_ui_and_ui_runs_was_touched():
+def test_asking_writes_only_inside_the_runs_dir(tmp_path):
+    """Snapshot the project, ask through a Service whose runs_dir is a temp folder, and compare."""
     sys.path.insert(0, str(ROOT / "ui_runs"))
     import _manifest_tool
+    from service import Service
 
-    before = json.loads((ROOT / "ui_runs" / "_manifest_before.json").read_text(encoding="utf-8"))
-    now = _manifest_tool.build()
-    assert now == before
+    before = _manifest_tool.build()
+    rec = Service(runs_dir=tmp_path).ask("How many orders were placed in 2025?")["record"]
+    assert rec["status"] == "answered" and any(tmp_path.rglob("*.json"))
+    assert _manifest_tool.build() == before
 
 
 def test_cross_site_and_non_json_posts_are_refused(base):

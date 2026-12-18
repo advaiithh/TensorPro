@@ -17,9 +17,8 @@ only read. The UI writes only under `ui_runs/`:
 | `ui_runs/demo/answers/` | records and scripts used by the Verifier demo |
 | `ui_runs/tamper/` | tampered COPIES of scripts (the originals are never edited) |
 | `ui_runs/live/` | live scoreboard run (answers + scorecard.json) |
-| `ui_runs/_manifest_before.json` | SHA-256 manifest of the project taken before the UI was built |
 
-`ui_runs/_manifest_tool.py` rebuilds the manifest and compares it (`python -B ui_runs/_manifest_tool.py compare`).
+`ui_runs/_manifest_tool.py` builds a SHA-256 manifest of the project; a UI test takes one before and after an ask and checks that only the runs folder changed. Generated records under `ui_runs/` are git-ignored.
 `Service._guard` refuses any write outside `ui_runs/`, and a UI test recomputes the manifest.
 
 ## Layout
