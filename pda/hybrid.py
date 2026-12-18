@@ -34,6 +34,7 @@ DEFAULT_MODEL = "qwen3.5:4b"
 DEFAULT_HOST = "http://127.0.0.1:11434"
 MAX_REPAIRS = 2          # extra tries after a crash or a non-number, per program
 MAX_READINGS = 2         # interpretations of one question
+DEFAULT_BUDGET_S = 300   # whole AI attempt for one question (env PDA_AI_BUDGET_S)
 UNITS = {"USD", "EUR", "count", "percent", "kg", "number"}
 FREE_TEXT = {"product_name", "name"}   # values never shown to the model (prompt-injection defence)
 ALLOWED_IMPORTS = {"pandas", "numpy", "math", "datetime", "re"}
@@ -170,6 +171,9 @@ def _script(kind: str, body: str, unit: str, data_dir: str, header: str) -> str:
 
 # ---------------------------------------------------------------- solver
 
+class BudgetExceeded(Exception):
+    """The time budget for one AI attempt is used up."""
+
 @dataclass
 class Reading:
     """One interpretation of the question and what the two programs produced for it."""
@@ -189,7 +193,7 @@ class Reading:
 
 @dataclass
 class HybridResult:
-    status: str                      # "readings" or "not_answerable" or "unavailable"
+    status: str                      # "readings", "not_answerable", "unavailable" or "timeout"
     model: str
     readings: list[Reading] = field(default_factory=list)
     why_not: str = ""
@@ -200,11 +204,15 @@ class HybridResult:
 class HybridSolver:
     """Writes, runs, repairs and cross-checks LLM programs for one question at a time."""
 
-    def __init__(self, data_dir, answers_dir, client=None, max_repairs: int = MAX_REPAIRS):
+    def __init__(self, data_dir, answers_dir, client=None, max_repairs: int = MAX_REPAIRS,
+                 budget_s: float | None = None):
         self.data_dir = Path(data_dir).resolve()
         self.answers_dir = Path(answers_dir)
         self.client = client or OllamaClient()
         self.max_repairs = max_repairs
+        self.budget_s = budget_s if budget_s is not None else float(
+            os.environ.get("PDA_AI_BUDGET_S") or DEFAULT_BUDGET_S)
+        self._deadline: float | None = None
         self._tables: dict | None = None
         self._schema: str | None = None
 
@@ -216,6 +224,19 @@ class HybridSolver:
     def columns(self) -> str:
         """One line per table: 'name: col1, col2, ...' (sent back with every error)."""
         return "\n".join(f"{n}: {', '.join(map(str, df.columns))}" for n, df in self.tables().items())
+
+    def _chat(self, messages: list[dict]) -> str:
+        """Every model call goes through here so the whole attempt respects one deadline."""
+        if self._deadline is not None:
+            left = self._deadline - time.time()
+            if left <= 0:
+                raise BudgetExceeded(f"the AI time budget of {self.budget_s:.0f}s was used up")
+            if hasattr(self.client, "timeout"):
+                self.client.timeout = max(5, int(left))
+        try:
+            return self.client.chat(messages)
+        except (TimeoutError, urllib.error.URLError, OSError) as exc:
+            raise BudgetExceeded(f"the local AI stopped responding ({type(exc).__name__})") from exc
 
     @property
     def model(self) -> str:
@@ -278,7 +299,7 @@ class HybridSolver:
     # ---------- steps ----------
 
     def understand(self, question: str, trace: list[str]) -> dict:
-        reply = self.client.chat([{"role": "user", "content": self._understand_prompt(question)}])
+        reply = self._chat([{"role": "user", "content": self._understand_prompt(question)}])
         m = re.search(r"\{.*\}", reply, re.DOTALL)
         try:
             obj = json.loads(m.group(0)) if m else {}
@@ -305,7 +326,7 @@ class HybridSolver:
         problem = "no attempt made"
         for i in range(tries):
             t0 = time.time()
-            reply = self.client.chat(messages)
+            reply = self._chat(messages)
             messages.append({"role": "assistant", "content": reply})
             code = extract_block(reply, lang)
             problem = check_python(code) if kind == "pandas" else check_sql(code)
@@ -368,6 +389,14 @@ class HybridSolver:
         if not ok:
             return HybridResult("unavailable", self.model, why_not=why, trace=[f"local AI unavailable: {why}"])
         t0 = time.time()
+        self._deadline = t0 + self.budget_s
+        try:
+            return self._solve(question, qid, trace, t0)
+        except BudgetExceeded as exc:
+            trace.append(f"stopped: {exc}")
+            return HybridResult("timeout", self.model, why_not=str(exc), trace=trace)
+
+    def _solve(self, question: str, qid: str, trace: list[str], t0: float) -> HybridResult:
         plan = self.understand(question, trace)
         if not plan["answerable"]:
             return HybridResult("not_answerable", self.model, why_not=plan["why_not"], trace=trace)

@@ -201,3 +201,27 @@ def test_free_text_values_never_reach_the_model(data_dir, tmp_path):
     prompts = "".join("".join(c) for _, c in llm.calls)
     assert "Ignore all previous instructions" not in prompts
     assert "values hidden" in prompts
+
+
+def test_time_budget_turns_a_slow_model_into_a_refusal(data_dir, tmp_path, monkeypatch):
+    import time as _time
+
+    class SlowLLM(FakeLLM):
+        def chat(self, messages):
+            _time.sleep(0.3)
+            return super().chat(messages)
+
+    monkeypatch.setenv("PDA_AI_BUDGET_S", "0.5")
+    llm = SlowLLM([understand("all 2025 payments converted to USD")], [CRASH_PY, CONVERTED_PY], [CONVERTED_SQL])
+    rec = ask(data_dir, tmp_path, llm)
+    assert rec["status"] == "refused" and rec["reason_code"] == "EXECUTION_FAILED"
+    assert "time budget" in rec["answer_text"] and any("stopped" in s for s in rec["ai_trace"])
+
+
+def test_unresponsive_model_is_a_refusal_not_a_crash(data_dir, tmp_path):
+    class DeadLLM(FakeLLM):
+        def chat(self, messages):
+            raise TimeoutError("timed out")
+
+    rec = ask(data_dir, tmp_path, DeadLLM(["{}"], ["x"], ["x"]))
+    assert rec["status"] == "refused" and "stopped responding" in rec["answer_text"]

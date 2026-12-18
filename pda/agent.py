@@ -385,6 +385,8 @@ class Agent:
             rec = self._refuse(rec, res.reason_code, message=res.message)
             rec["data_quality_notes"] = [f"The local AI fallback was not used: {out.why_not}."]
             return rec
+        if out.status == "timeout":
+            return self._ai_refusal(rec, "EXECUTION_FAILED", out.why_not)
         if out.status == "not_answerable":
             return self._refuse(rec, "UNSUPPORTED_QUESTION", f"the local AI model also found no way to answer it "
                                                              f"from the data: {out.why_not}")
