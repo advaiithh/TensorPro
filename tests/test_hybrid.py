@@ -261,3 +261,68 @@ def test_any_format_without_the_ai_is_a_clear_refusal(tmp_path):
     rec = Agent(data, tmp_path / "answers", generic=True,
                 hybrid_client=FakeLLM(["{}"], ["x"], ["x"], available=False)).answer("What is the average a?")
     assert rec["status"] == "refused" and "answered only by the local AI" in rec["answer_text"]
+
+
+@pytest.mark.parametrize("q,kind", [
+    ("HOW MUCH CUTSOMERS FROM INDIA", "count"), ("How many customers are from India?", "count"),
+    ("Number of orders in 2025", "count"), ("How much did customers from India spend?", None),
+    ("What is the total purchase amount for India?", None), ("How much is the average age?", None),
+])
+def test_question_checker_spots_count_questions(q, kind):
+    from pda.hybrid import question_kind
+
+    assert question_kind(q, ["age", "purchase_amount", "feedback_score"]) == kind
+
+
+def _india_data(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "customers.csv").write_text(
+        "CustomerID,Country,purchase_amount\n1,India,100\n1,India,50\n,India,70\n2,USA,10\n", encoding="utf-8")
+    return data
+
+
+COUNT_ROWS_PY = fence("python", "def answer(t):\n    c = t['customers']\n    return int((c['country'] == 'India').sum())")
+COUNT_ROWS_SQL = fence("sql", "SELECT COUNT(*) FROM customers WHERE country = 'India'")
+SUM_READING = understand("sum of purchase_amount for customers where country is India")
+
+
+def test_count_question_read_as_a_sum_is_sent_back_and_fixed(tmp_path):
+    llm = FakeLLM([SUM_READING, understand("count of rows in customers where country is India", unit="count")],
+                  [COUNT_ROWS_PY], [COUNT_ROWS_SQL])
+    rec = Agent(_india_data(tmp_path), tmp_path / "answers", generic=True, hybrid_client=llm).answer(
+        "HOW MUCH CUTSOMERS FROM INDIA")
+    assert rec["status"] == "answered" and rec["answer_value"] == 3
+    assert any("asking the model again" in s for s in rec["ai_trace"])
+    prompts = "".join("".join(c) for _, c in llm.calls)
+    assert "RULE FROM THE QUESTION CHECKER" in prompts and "customers.customer_id" in prompts
+
+
+def test_count_question_that_stays_a_sum_is_refused(tmp_path):
+    llm = FakeLLM([SUM_READING], [COUNT_ROWS_PY], [COUNT_ROWS_SQL])
+    rec = Agent(_india_data(tmp_path), tmp_path / "answers", generic=True, hybrid_client=llm).answer(
+        "how much customers from india")
+    assert rec["status"] == "refused" and "kept reading it as a sum" in rec["answer_text"]
+
+
+@pytest.mark.parametrize("raw,clean", [
+    ("Counting rows where country is 'India' yields 10,896 records; counting distinct non-missing customer_ids "
+     "for those same rows yields 7,542 unique customers.", "Counting rows where country is 'India'"),
+    ("Sum of amount for 2025, which gives about 1,234.5 in total", "Sum of amount for 2025"),
+    ("table: payments; filters: paid_year == 2025; calculation: SUM(amount)",
+     "table: payments; filters: paid_year == 2025; calculation: SUM(amount)"),
+])
+def test_readings_never_carry_invented_results(raw, clean):
+    from pda.hybrid import clean_reading
+
+    assert clean_reading(raw) == clean
+
+
+def test_count_answers_carry_a_computed_id_note(tmp_path):
+    llm = FakeLLM([understand("count of rows in customers where country is India; count distinct customer_id "
+                              "values yields 1", unit="count")], [COUNT_ROWS_PY], [COUNT_ROWS_SQL])
+    rec = Agent(_india_data(tmp_path), tmp_path / "answers", generic=True, hybrid_client=llm).answer(
+        "How many customers are from India?")
+    assert rec["status"] == "answered" and rec["answer_value"] == 3
+    assert "yields" not in rec["answer_text"]
+    assert "customer_id is missing in 1 rows and repeats in 1 rows" in rec["answer_text"]

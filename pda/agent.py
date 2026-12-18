@@ -435,9 +435,10 @@ class Agent:
                              "were applied before the AI-written code ran.")
             rec.update(status="answered", answer_value=r.py_value, unit=unit,
                        answer_text=f"{shown} {unit or ''}".strip() + f" (reading used: {r.text}). Answered by the "
-                                   "local AI fallback; pandas and SQL agreed.",
+                                   "local AI fallback; pandas and SQL agreed."
+                                   + (f" Note: {out.notes[0]}" if out.notes else ""),
                        assumptions=[f"Reading used: {r.text}", built_by],
-                       data_quality_notes=[cleaning_note])
+                       data_quality_notes=[cleaning_note] + list(out.notes))
             return rec
 
         conds = []
