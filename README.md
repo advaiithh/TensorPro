@@ -74,6 +74,21 @@ Limits: a 4B model on a laptop CPU takes about 1-3 minutes per question and ofte
 ambiguity a person would flag (the reading it used is always shown); agreement of two programs is strong evidence,
 not proof, because both follow the same reading.
 
+## Safety and robustness notes
+
+- The rule parser refuses conditions it cannot apply ("excluding", "per customer", "over $500", "percentage of",
+  "first half", "paid by card") instead of silently answering a different question; in hybrid mode these go to
+  the local AI. "Show us ..." is not read as the country US. See `tests/test_intents.py` for the regression cases.
+- The pandas and SQL scripts share the parsed intent and `cleaning.py`; their agreement checks the aggregation,
+  not the parse or the cleaning. The independent check of those is the oracle (answer key) on generated data.
+- Cleaning drops rows with an invalid quantity and excludes currencies other than USD/EUR from money sums (both
+  reported in the answer's data notes) instead of crashing or counting them as dollars.
+- Generated scripts run with a minimal environment (no API keys). AI-written code is checked statically (no
+  imports beyond pandas/numpy, no file or OS access) and hybrid mode has a per-question time budget
+  (`PDA_AI_BUDGET_S`, default 300 s).
+- The web UI binds to 127.0.0.1, checks the Host header, and refuses cross-site or non-JSON POSTs.
+- CI: `.github/workflows/tests.yml` runs the test suites and `run_demo.py` on every push.
+
 ## Layout
 
 ```
