@@ -3,74 +3,111 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Proof-Carrying Data Analyst</title>
+<title>TensorPro - Data Analyst</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top">
-  <h1>Proof-Carrying Data Analyst</h1>
-  <p class="sub">Every number ships with code that re-runs. If it cannot be proven, it says so.</p>
-  <nav role="tablist" aria-label="Sections" id="tabs">
-    <button role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true">Ask</button>
-    <button role="tab" id="tab-upload" aria-controls="panel-upload" aria-selected="false" tabindex="-1">Your data</button>
-    <button role="tab" id="tab-health" aria-controls="panel-health" aria-selected="false" tabindex="-1">Data health</button>
-    <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Raw data</button>
-    <button role="tab" id="tab-score" aria-controls="panel-score" aria-selected="false" tabindex="-1">Scoreboard</button>
-    <button role="tab" id="tab-demo" aria-controls="panel-demo" aria-selected="false" tabindex="-1">Verifier demo</button>
-  </nav>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">T</span>
+      <div>
+        <div class="brand-name">TensorPro</div>
+        <div class="brand-sub">Proof-Carrying Data Analyst</div>
+      </div>
+    </div>
+    <nav role="tablist" aria-label="Sections" id="tabs" class="nav">
+      <button role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true">Ask</button>
+      <button role="tab" id="tab-upload" aria-controls="panel-upload" aria-selected="false" tabindex="-1">Datasets</button>
+      <button role="tab" id="tab-health" aria-controls="panel-health" aria-selected="false" tabindex="-1">Data quality</button>
+      <button role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Raw data</button>
+      <button role="tab" id="tab-score" aria-controls="panel-score" aria-selected="false" tabindex="-1">Evaluation</button>
+      <button role="tab" id="tab-demo" aria-controls="panel-demo" aria-selected="false" tabindex="-1">Verifier</button>
+    </nav>
+    <span id="model-status" class="pill">Checking local model...</span>
+  </div>
 </header>
 <div id="banner" class="banner" role="alert" hidden></div>
+
 <main id="main">
   <section id="panel-ask" role="tabpanel" aria-labelledby="tab-ask">
+    <div class="page-head">
+      <h1>Ask a question</h1>
+      <p>Answers come with the pandas and SQL code that produced them. If the two disagree, you get no number.</p>
+    </div>
     <div class="ask-grid">
       <div>
-        <div class="row"><label for="dataset"><b>Data:</b></label> <select id="dataset"><option value="demo">Built-in demo data</option></select></div>
-        <p id="ai-note" class="note" hidden>This data set has its own format, so every question is answered by the local AI (it writes pandas and SQL; an answer is shown only when both agree). Each question takes 1-3 minutes.</p>
-        <label for="q" class="big-label">Ask a question about the data</label>
-        <textarea id="q" rows="3" maxlength="500" placeholder="For example: What was the total revenue in 2025?"></textarea>
-        <div class="row">
-          <button id="ask-btn" class="primary">Ask</button>
-          <label class="switch"><input type="checkbox" id="compare" role="switch"> <span>Compare with naive agent</span></label>
-          <label class="switch"><input type="checkbox" id="use-ai" role="switch"> <span id="use-ai-label">Use local AI when the rules cannot answer</span></label>
-          <span id="spinner" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="spin-text" role="status"></span></span>
+        <div class="card ask-box">
+          <div class="field-row">
+            <label for="dataset">Dataset</label>
+            <select id="dataset"><option value="demo">Built-in demo data</option></select>
+          </div>
+          <label for="q" class="visually-hidden">Question</label>
+          <textarea id="q" rows="2" maxlength="500" placeholder="e.g. What was the total revenue in 2025?"></textarea>
+          <div class="ask-actions">
+            <div class="toggles">
+              <label class="check"><input type="checkbox" id="use-ai"> <span id="use-ai-label">Use the local model when the rules can't answer</span></label>
+              <label class="check"><input type="checkbox" id="compare"> <span>Compare with baseline</span></label>
+            </div>
+            <span id="spinner" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="spin-text" role="status"></span></span>
+            <button id="ask-btn" class="primary">Ask</button>
+          </div>
         </div>
+        <p id="ai-note" class="note" hidden>This dataset has its own format, so questions are answered by the local model. Expect around a minute per question.</p>
         <div id="result" aria-live="polite"></div>
       </div>
-      <aside>
-        <h2 class="small-h">Examples</h2>
-        <div id="examples"></div>
-        <h2 class="small-h">History (this session)</h2>
-        <ol id="history" class="history"><li class="muted">Nothing asked yet.</li></ol>
+      <aside class="side">
+        <div class="card">
+          <h2 class="side-h">Try asking</h2>
+          <div id="examples"></div>
+        </div>
+        <div class="card">
+          <h2 class="side-h">Recent</h2>
+          <ol id="history" class="history"><li class="muted">Nothing asked yet.</li></ol>
+        </div>
       </aside>
     </div>
   </section>
 
   <section id="panel-upload" role="tabpanel" aria-labelledby="tab-upload" hidden>
-    <h2>Use your own data</h2>
-    <p class="muted">Upload any CSV files (up to 10, each up to 10 MB) with your own columns. They are checked, cleaned and profiled on this computer; nothing is sent anywhere. Questions about them are answered by the local AI, which writes a pandas program and a SQL program; an answer is shown only when both agree. Then choose the data set in the Data box on the Ask tab.</p>
-    <p class="muted">Tip: six files named and shaped like the demo data (orders.csv, customers.csv, ...) also get the fast rule-based answers.</p>
+    <div class="page-head">
+      <h1>Datasets</h1>
+      <p>Upload your own CSV files. They are checked and cleaned on this computer; nothing is sent anywhere.</p>
+    </div>
     <div class="card">
-      <div class="row"><label for="up-name">Name</label> <input id="up-name" type="text" maxlength="60" placeholder="for example: Shop data 2025"></div>
-      <div class="row"><label for="up-files">Files</label> <input id="up-files" type="file" accept=".csv,text/csv" multiple> <span class="muted">Excel? Save each sheet as CSV first.</span></div>
-      <div class="row"><button id="up-btn" class="primary">Upload and check</button>
-        <span id="up-spin" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="up-spin-text" role="status"></span></span></div>
+      <div class="form-grid">
+        <label for="up-name">Name</label>
+        <input id="up-name" type="text" maxlength="60" placeholder="e.g. Customer data 2025">
+        <label for="up-files">Files</label>
+        <div><input id="up-files" type="file" accept=".csv,text/csv" multiple>
+          <div class="hint">Up to 10 CSV files, 10 MB each. For Excel, save each sheet as CSV.</div></div>
+      </div>
+      <div class="form-actions">
+        <span id="up-spin" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="up-spin-text" role="status"></span></span>
+        <button id="up-btn" class="primary">Upload</button>
+      </div>
     </div>
     <div id="up-result" aria-live="polite"></div>
-    <details class="section"><summary>Demo-format files and columns (optional)</summary><div id="up-required"></div></details>
-    <h2 class="small-h">Data sets</h2>
+    <h2 class="sub-h">Your datasets</h2>
     <div id="up-list"></div>
+    <details class="section"><summary>Demo-format files (optional, enables the fast rule-based answers)</summary><div id="up-required"></div></details>
   </section>
 
   <section id="panel-health" role="tabpanel" aria-labelledby="tab-health" hidden>
-    <h2>Data health report</h2>
-    <p class="muted">What the profiler found in the raw files, and how each problem is handled before any answer is computed.</p>
+    <div class="page-head">
+      <h1>Data quality</h1>
+      <p>Problems found in the selected dataset and how each one is handled before any answer is computed.</p>
+    </div>
     <div id="health-body" class="table-wrap"></div>
   </section>
 
   <section id="panel-raw" role="tabpanel" aria-labelledby="tab-raw" hidden>
-    <h2>Raw data</h2>
-    <div class="row">
+    <div class="page-head">
+      <h1>Raw data</h1>
+      <p>The files exactly as uploaded, before cleaning.</p>
+    </div>
+    <div class="field-row">
       <label for="raw-file">File</label>
       <select id="raw-file"></select>
       <span id="raw-info" class="muted"></span>
@@ -80,10 +117,12 @@
   </section>
 
   <section id="panel-score" role="tabpanel" aria-labelledby="tab-score" hidden>
-    <h2>Scoreboard</h2>
-    <p class="muted">Built-in demo data only: scoring needs the answer key that exists for generated data.</p>
-    <div class="row">
-      <button id="live-btn" class="primary">Re-run live</button>
+    <div class="page-head">
+      <h1>Evaluation</h1>
+      <p>53 test questions with known answers, scored against a naive baseline. Uses the built-in demo data.</p>
+    </div>
+    <div class="field-row">
+      <button id="live-btn" class="primary">Run evaluation</button>
       <span id="live-info" class="muted"></span>
     </div>
     <div id="progress-wrap" hidden><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progress"><div id="progress-bar"></div></div></div>
@@ -91,19 +130,20 @@
   </section>
 
   <section id="panel-demo" role="tabpanel" aria-labelledby="tab-demo" hidden>
-    <h2>Verifier demo</h2>
-    <p class="muted">Runs on the built-in demo data.</p>
-    <p class="muted">Pick an answered question. The verifier re-runs its script and the number reproduces. Then a copy of the script is tampered with and the verifier catches the mismatch. The original script is never touched.</p>
-    <div class="row">
+    <div class="page-head">
+      <h1>Verifier</h1>
+      <p>Re-runs an answer's script, then changes one value in a copy of it and shows the check catching the change.</p>
+    </div>
+    <div class="field-row">
       <label for="demo-q">Question</label>
       <select id="demo-q"></select>
-      <button id="demo-btn" class="primary">Run demo</button>
+      <button id="demo-btn" class="primary">Run check</button>
       <span id="demo-spin" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="demo-spin-text" role="status"></span></span>
     </div>
     <div id="demo-body"></div>
   </section>
 </main>
-<footer class="foot">Local only (127.0.0.1). Works offline. Data text is shown as plain text, never executed.</footer>
+<footer class="foot">TensorPro &middot; runs locally on 127.0.0.1 &middot; no data leaves this computer</footer>
 <script src="app.js"></script>
 </body>
 </html>
