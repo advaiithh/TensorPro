@@ -32,7 +32,7 @@ from pda.verifier import values_equal
 
 VIEW_PATH = Path(__file__).with_name("llm_view.py")
 GENERIC_PATH = Path(__file__).with_name("generic_data.py")
-DEFAULT_MODEL = "qwen3.5:4b"
+DEFAULT_MODEL = "qwen2.5-coder:7b"
 DEFAULT_HOST = "http://127.0.0.1:11434"
 MAX_REPAIRS = 2          # extra tries after a crash or a non-number, per program
 MAX_READINGS = 2         # interpretations of one question
