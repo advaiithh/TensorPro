@@ -93,6 +93,21 @@ is kept if a check fails. Two modes are chosen automatically:
 
 The Scoreboard and Verifier demo use the built-in data, because only generated data has an answer key.
 
+## Choosing the local model (measured)
+
+`python bench_models.py <model> <model> ...` asks 7 AI-mode questions with independently computed answers (5 on a
+10,000-row messy Kaggle customer file, 2 on the demo data) and scores each answer correct, safe (refused or
+clarification) or WRONG (answered with a wrong number). Results on this laptop (Ryzen 5 5600H, 16 GB RAM), run one
+model after the other:
+
+| Model | Correct | Safe refusals | Wrong answers | Median time per question |
+|---|---|---|---|---|
+| qwen3.5:4b | 5/7 | 2 | 0 | 88 s |
+| **qwen2.5-coder:7b** (default) | **7/7** | 0 | 0 | **52 s** |
+
+Neither model gave a wrong answer: the misses of the 4B model were refusals. Override the default with
+`PDA_OLLAMA_MODEL`.
+
 ## Safety and robustness notes
 
 - The rule parser refuses conditions it cannot apply ("excluding", "per customer", "over $500", "percentage of",
