@@ -26,6 +26,7 @@
     <div class="ask-grid">
       <div>
         <div class="row"><label for="dataset"><b>Data:</b></label> <select id="dataset"><option value="demo">Built-in demo data</option></select></div>
+        <p id="ai-note" class="note" hidden>This data set has its own format, so every question is answered by the local AI (it writes pandas and SQL; an answer is shown only when both agree). Each question takes 1-3 minutes.</p>
         <label for="q" class="big-label">Ask a question about the data</label>
         <textarea id="q" rows="3" maxlength="500" placeholder="For example: What was the total revenue in 2025?"></textarea>
         <div class="row">
@@ -47,15 +48,16 @@
 
   <section id="panel-upload" role="tabpanel" aria-labelledby="tab-upload" hidden>
     <h2>Use your own data</h2>
-    <p class="muted">Upload six CSV files in the same format as the demo data. They are checked, cleaned once and profiled on this computer (nothing is sent anywhere). Then choose the data set in the Data box on the Ask tab.</p>
+    <p class="muted">Upload any CSV files (up to 10, each up to 10 MB) with your own columns. They are checked, cleaned and profiled on this computer; nothing is sent anywhere. Questions about them are answered by the local AI, which writes a pandas program and a SQL program; an answer is shown only when both agree. Then choose the data set in the Data box on the Ask tab.</p>
+    <p class="muted">Tip: six files named and shaped like the demo data (orders.csv, customers.csv, ...) also get the fast rule-based answers.</p>
     <div class="card">
       <div class="row"><label for="up-name">Name</label> <input id="up-name" type="text" maxlength="60" placeholder="for example: Shop data 2025"></div>
-      <div class="row"><label for="up-files">Files</label> <input id="up-files" type="file" accept=".csv,text/csv" multiple></div>
+      <div class="row"><label for="up-files">Files</label> <input id="up-files" type="file" accept=".csv,text/csv" multiple> <span class="muted">Excel? Save each sheet as CSV first.</span></div>
       <div class="row"><button id="up-btn" class="primary">Upload and check</button>
         <span id="up-spin" class="spinner-wrap" hidden><span class="spinner" aria-hidden="true"></span> <span id="up-spin-text" role="status"></span></span></div>
     </div>
     <div id="up-result" aria-live="polite"></div>
-    <details class="section"><summary>Required files and columns</summary><div id="up-required"></div></details>
+    <details class="section"><summary>Demo-format files and columns (optional)</summary><div id="up-required"></div></details>
     <h2 class="small-h">Data sets</h2>
     <div id="up-list"></div>
   </section>

@@ -186,13 +186,14 @@ class Agent:
     """Answers questions with proof-carrying code (pandas + SQL) and refuses when it cannot be sure."""
 
     def __init__(self, data_dir="data", answers_dir="answers", use_llm: bool = False, use_hybrid: bool = False,
-                 hybrid_client=None):
+                 hybrid_client=None, generic: bool = False):
         self.data_dir = Path(data_dir).resolve()
         self.answers_dir = Path(answers_dir)
         self.answers_dir.mkdir(parents=True, exist_ok=True)
         self.use_llm = use_llm
         self.use_hybrid = use_hybrid          # local-LLM fallback for questions the rules cannot map
         self.hybrid_client = hybrid_client    # None = OllamaClient from the environment
+        self.generic = generic                # uploaded data in its own format: answered only by the local AI
         self._profile: dict | None = None
         self._lock = threading.Lock()
         self._counter_lock = threading.Lock()
@@ -270,6 +271,8 @@ class Agent:
             return list(pool.map(lambda it: self.answer(it[1], it[0]), items))
 
     def _answer(self, rec: dict, text: str) -> dict:
+        if self.generic:   # the 17 rule-based analyses and their keyword guards are specific to the demo format
+            return self._hybrid(rec, text, None)
         res = parse(text)
         if res.status == "refused" and res.reason_code == "UNSUPPORTED_QUESTION" and self.use_llm:
             alt = llm.llm_parse(text)
@@ -379,9 +382,13 @@ class Agent:
 
     def _hybrid(self, rec: dict, text: str, res) -> dict:
         """The rules could not map the question: a local LLM writes pandas and SQL; only verified agreement counts."""
-        out = hybrid.HybridSolver(self.data_dir, self.answers_dir, self.hybrid_client).solve(text, rec["id"])
+        out = hybrid.HybridSolver(self.data_dir, self.answers_dir, self.hybrid_client,
+                                  generic=self.generic).solve(text, rec["id"])
         rec.update(engine=f"hybrid ({out.model})", ai_trace=out.trace)
         if out.status == "unavailable":
+            if res is None:
+                return self._refuse(rec, "UNSUPPORTED_QUESTION", "data in its own format is answered only by the "
+                                                                 f"local AI, which is not available: {out.why_not}")
             rec = self._refuse(rec, res.reason_code, message=res.message)
             rec["data_quality_notes"] = [f"The local AI fallback was not used: {out.why_not}."]
             return rec
@@ -422,12 +429,15 @@ class Agent:
                 return self._refuse(rec, "CROSSCHECK_MISMATCH", rec["crosscheck"]["message"])
             unit = unit_of.get(r.unit, r.unit)
             shown = money(r.py_value) if isinstance(r.py_value, float) else whole(r.py_value)
+            cleaning_note = ("The generic cleaning (trimmed text, missing-value words, -999 codes, duplicates, number "
+                             "and date columns) was applied before the AI-written code ran; see the Data health tab."
+                             if self.generic else "The cleaning rules (duplicates, dates, currencies, missing prices) "
+                             "were applied before the AI-written code ran.")
             rec.update(status="answered", answer_value=r.py_value, unit=unit,
                        answer_text=f"{shown} {unit or ''}".strip() + f" (reading used: {r.text}). Answered by the "
                                    "local AI fallback; pandas and SQL agreed.",
                        assumptions=[f"Reading used: {r.text}", built_by],
-                       data_quality_notes=["The cleaning rules (duplicates, dates, currencies, missing prices) were "
-                                           "applied before the AI-written code ran."])
+                       data_quality_notes=[cleaning_note])
             return rec
 
         conds = []

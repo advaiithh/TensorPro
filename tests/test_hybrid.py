@@ -232,3 +232,32 @@ def test_unresponsive_model_is_a_refusal_not_a_crash(data_dir, tmp_path):
 def test_file_io_in_ai_code_is_rejected(call):
     code = f"import numpy as np\nimport pandas as pd\ndef answer(t):\n    {call}\n    return 1"
     assert "not allowed" in check_python(code)
+
+
+def test_any_format_data_goes_straight_to_the_ai_and_is_verified(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "Customers.csv").write_text(
+        "CustomerID,Name,purchase_amount,Country\n1,Ankit,100.5,India\n2,Ravi,-999,India\n"
+        "3,Ravi,200,USA\n3,Ravi,200,USA\n4,Kiran,missing,UK\n", encoding="utf-8")
+    py = fence("python", "def answer(t):\n    return float(t['customers']['purchase_amount'].mean())")
+    sql = fence("sql", "SELECT AVG(purchase_amount) FROM customers")
+    llm = FakeLLM([understand("average purchase_amount over customers, missing values ignored", unit="number")],
+                  [py], [sql])
+    rec = Agent(data, tmp_path / "answers", generic=True, hybrid_client=llm).answer(
+        "What is the profit margin of the average purchase?")   # 'profit' would trip the demo keyword guards
+    assert rec["status"] == "answered" and rec["answer_value"] == pytest.approx(150.25)
+    assert rec["verification"]["verified"] is True and rec["crosscheck"]["agree"] is True
+    prompts = "".join("".join(c) for _, c in llm.calls)
+    assert "There is no business glossary" in prompts and "placeholder codes like -999" in prompts
+    res = run_script(tmp_path / "answers" / f"{rec['id']}.py", data)
+    assert res["ok"] and res["value"] == pytest.approx(150.25)
+
+
+def test_any_format_without_the_ai_is_a_clear_refusal(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "x.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    rec = Agent(data, tmp_path / "answers", generic=True,
+                hybrid_client=FakeLLM(["{}"], ["x"], ["x"], available=False)).answer("What is the average a?")
+    assert rec["status"] == "refused" and "answered only by the local AI" in rec["answer_text"]

@@ -76,15 +76,22 @@ not proof, because both follow the same reading.
 
 ## Using your own data (web UI)
 
-Open the **Your data** tab, give the data set a name and upload the six CSV files (`orders.csv`, `customers.csv`,
-`products.csv`, `payments.csv`, `fx_rates.csv`, `finance_summary.csv`) with the same header columns as the demo
-files (the tab lists them). The upload is checked (file names, columns, sizes up to 10 MB each), cleaned once and
-profiled; on success it gets its own workspace under `ui_runs/uploads/<id>/` (git-ignored) and appears in the
-**Data** box on the Ask tab, and the Data health and Raw data tabs follow the chosen data set. Nothing is kept if
-a check fails. Limits of this version: order dates must fall in 2024-01-01 .. 2025-12-31, currencies are USD and
-EUR, and the rule-based parser knows only the demo countries, categories and segments (the upload lists any others
-it finds; questions about them need the local AI switch). The Scoreboard and Verifier demo use the demo data,
-because only generated data has an answer key.
+Open the **Your data** tab, name the data set and upload **any CSV files** (up to 10, each up to 10 MB). Nothing
+leaves the computer; each upload gets its own workspace under `ui_runs/uploads/<id>/` (git-ignored), and nothing
+is kept if a check fails. Two modes are chosen automatically:
+
+- **Any format (most uploads).** `pda/generic_data.py` applies only universal fixes and reports each one: column
+  names to snake_case, trimmed text, empty cells and words like N/A / missing / not_a_date treated as missing,
+  -999 style codes treated as missing, exact duplicate rows removed, number and date columns converted, letter-case
+  variants unified. Suspicious values (a number repeated at the edge of the range, negatives) are flagged and kept.
+  Every question is answered by the local AI: it states its reading, writes pandas and, separately, SQL over these
+  tables; the answer is shown only when both agree and re-run. The Ask tab suggests questions built from the
+  uploaded columns. Measured on a 10,000-row Kaggle "messy customer data" file: "What is the average purchase
+  amount?" answered 2,450.62 in 87 s, equal to an independent pandas calculation.
+- **Demo format.** Six files named and shaped like the demo data also get the fast rule-based answers (dates in
+  2024-2025, USD/EUR; the tab lists the columns).
+
+The Scoreboard and Verifier demo use the built-in data, because only generated data has an answer key.
 
 ## Safety and robustness notes
 

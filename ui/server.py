@@ -111,9 +111,9 @@ def make_handler(service: Service):
             ds = (q.get("dataset") or ["demo"])[0]
             if method == "GET":
                 routes = {
-                    "/api/examples": lambda: s.examples(),
+                    "/api/examples": lambda: s.examples(ds),
                     "/api/health": lambda: s.health(ds),
-                    "/api/raw/files": lambda: s.raw_files(),
+                    "/api/raw/files": lambda: s.raw_files(ds),
                     "/api/raw": lambda: s.raw((q.get("file") or [""])[0], ds),
                     "/api/datasets": lambda: s.datasets(),
                     "/api/scoreboard": lambda: s.scoreboard(),
@@ -151,9 +151,14 @@ def make_handler(service: Service):
     return Handler
 
 
+class ExclusiveServer(ThreadingHTTPServer):
+    """No SO_REUSEADDR: on Windows it lets a second server bind the same port and silently take requests."""
+    allow_reuse_address = False
+
+
 def create_server(port: int = 0, service: Service | None = None) -> ThreadingHTTPServer:
     """Bind to 127.0.0.1 (port 0 = any free port) and return the server without starting it."""
-    srv = ThreadingHTTPServer((HOST, port), make_handler(service or Service()))
+    srv = ExclusiveServer((HOST, port), make_handler(service or Service()))
     srv.daemon_threads = True
     srv.handle_error = lambda request, client_address: None  # dropped connections are not errors
     return srv

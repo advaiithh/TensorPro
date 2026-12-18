@@ -29,6 +29,7 @@ import pandas as pd  # noqa: E402
 from pda import cleaning, config, hybrid, profiler, questions as Qmod, report, verifier  # noqa: E402
 from pda.agent import Agent  # noqa: E402
 from pda.baseline import NaiveAgent  # noqa: E402
+from pda.generic_data import ID_LIKE, load_tables, snake  # noqa: E402
 
 DATA_DIR = config.DATA_DIR.resolve()
 REPORTS_DIR = config.REPORTS_DIR.resolve()
@@ -45,6 +46,7 @@ REQUIRED_COLUMNS = {
 }
 MAX_UPLOAD_FILE_BYTES = 10_000_000
 DATASET_RE = re.compile(r"[a-f0-9]{16}")
+MAX_GENERIC_FILES = 10
 
 ISSUE_FILES = {
     "duplicate_order_rows": ["orders.csv"], "duplicate_customer_rows": ["customers.csv"],
@@ -118,9 +120,17 @@ class Service:
         if not DATASET_RE.fullmatch(str(dataset)):
             raise ValueError("Unknown dataset.")
         d = self.uploads_dir / dataset / "data"
-        if not (d / "orders.csv").is_file():
+        if not (self.uploads_dir / dataset / "meta.json").is_file() or not d.is_dir():
             raise ValueError("Unknown dataset.")
         return d
+
+    def is_generic(self, dataset: str | None) -> bool:
+        """True for an upload in its own format (answered by the local AI only)."""
+        if not dataset or dataset == "demo":
+            return False
+        self.dataset_dir(dataset)
+        meta = self._read_json(self.uploads_dir / dataset / "meta.json") or {}
+        return meta.get("format") == "generic"
 
     def agent(self, dataset: str | None = None, ai: bool = False) -> Agent:
         """One agent per (dataset, AI on/off); uploaded datasets keep their answers in their own folder."""
@@ -128,7 +138,9 @@ class Service:
         if key not in self._agents:
             data = self.dataset_dir(key[0])
             answers = self.answers_dir if key[0] == "demo" else self.uploads_dir / key[0] / "answers"
-            self._agents[key] = Agent(data_dir=data, answers_dir=self._guard(answers), use_hybrid=key[1])
+            generic = self.is_generic(key[0])
+            self._agents[key] = Agent(data_dir=data, answers_dir=self._guard(answers), use_hybrid=key[1] or generic,
+                                      generic=generic)
         return self._agents[key]
 
     @staticmethod
@@ -154,7 +166,11 @@ class Service:
 
     # ---------- examples ----------
 
-    def examples(self) -> dict:
+    def examples(self, dataset: str | None = None) -> dict:
+        if self.is_generic(dataset):
+            return {"groups": [{"name": "Suggested for your data (answered by the local AI)",
+                                "questions": [{"id": f"G{i}", "text": t}
+                                              for i, t in enumerate(self._suggest(dataset), start=1)]}]}
         pick = {
             "Basic": ["Q001", "Q006", "Q010", "Q012", "Q013", "Q015", "Q043"],
             "Trap questions (refusals)": ["Q032", "Q033", "Q035", "Q036", "Q049", "Q050", "Q051", "Q052"],
@@ -186,7 +202,7 @@ class Service:
             self.records[qid] = rec
             self.record_data[qid] = agent.data_dir
             naive = None
-            if compare:
+            if compare and not self.is_generic(dataset):
                 try:
                     naive = self.naive(dataset).answer(text)
                 except Exception as exc:  # noqa: BLE001 - the naive agent must not break the page
@@ -222,9 +238,18 @@ class Service:
         data = self.dataset_dir(key)
         with self._plock:
             if key not in self._profiles:
-                self._profiles[key] = profiler.profile(data)
-            prof = self._profiles[key]
-        return clean_json({"issues": self._health_rows(prof)})
+                self._profiles[key] = (self._generic_health(data) if self.is_generic(key)
+                                       else self._health_rows(profiler.profile(data)))
+            rows = self._profiles[key]
+        return clean_json({"issues": rows})
+
+    @staticmethod
+    def _generic_health(data: Path) -> list[dict]:
+        _, issues = load_tables(data)
+        order = {"high": 0, "medium": 1, "low": 2}
+        rows = [{"issue": i["issue"], "count": i["count"], "severity": i["severity"], "description": "",
+                 "how_handled": i["how_handled"], "affects": [], "files": [i["file"]]} for i in issues]
+        return sorted(rows, key=lambda r: (order.get(r["severity"], 3), -r["count"], r["issue"]))
 
     @staticmethod
     def _health_rows(prof: dict) -> list[dict]:
@@ -237,11 +262,13 @@ class Service:
         rows.sort(key=lambda r: (order.get(r["severity"], 3), -r["count"], r["issue"]))
         return rows
 
-    def raw_files(self) -> dict:
+    def raw_files(self, dataset: str | None = None) -> dict:
+        if self.is_generic(dataset):
+            return {"files": sorted(f.name for f in self.dataset_dir(dataset).glob("*.csv"))}
         return {"files": RAW_FILES}
 
     def raw(self, name: str, dataset: str | None = None) -> dict:
-        if name not in RAW_FILES:  # whitelist: no paths, no other names
+        if name not in self.raw_files(dataset)["files"]:  # whitelist: no paths, no other names
             raise PermissionError("File not allowed.")
         path = self.dataset_dir(dataset) / name
         rows, total, header = [], 0, []
@@ -261,8 +288,9 @@ class Service:
         for meta_path in sorted(self.uploads_dir.glob("*/meta.json")):
             m = self._read_json(meta_path)
             if m and DATASET_RE.fullmatch(str(m.get("id", ""))):
-                items.append({"id": m["id"], "name": f"{m['name']} (uploaded {m['created']})",
-                              "warnings": m.get("warnings", [])})
+                kind = "any format, AI answers" if m.get("format") == "generic" else "demo format"
+                items.append({"id": m["id"], "name": f"{m['name']} ({kind}, uploaded {m['created']})",
+                              "format": m.get("format", "demo"), "warnings": m.get("warnings", [])})
         return {"datasets": items, "required": REQUIRED_COLUMNS, "max_mb": MAX_UPLOAD_FILE_BYTES // 1_000_000}
 
     @staticmethod
@@ -295,6 +323,89 @@ class Service:
             raise ValueError("The files do not match the required format: " + "; ".join(problems) + ".")
 
     def upload(self, name: str, files) -> dict:
+        """The six demo-format files get the rule-based path; any other CSV files the generic (AI) path."""
+        if not isinstance(files, dict) or not files:
+            raise ValueError("Choose at least one CSV file to upload.")
+        demo_names = set(files) & set(REQUIRED_COLUMNS)
+        if len(demo_names) >= 3 and set(files) != set(REQUIRED_COLUMNS):
+            missing = [f for f in RAW_FILES if f not in files]
+            raise ValueError(f"These look like the demo format, but file(s) are missing: {', '.join(missing)}. "
+                             "Upload all six, or rename the files to use any-format mode.")
+        if set(files) != set(REQUIRED_COLUMNS):
+            return self.upload_generic(name, files)
+        return self.upload_demo_format(name, files)
+
+    def upload_generic(self, name: str, files) -> dict:
+        """Any CSV files: names made safe, sizes and parsing checked, generic cleaning run once and reported."""
+        if len(files) > MAX_GENERIC_FILES:
+            raise ValueError(f"At most {MAX_GENERIC_FILES} files per upload.")
+        safe, problems = {}, []
+        for fname, text in files.items():
+            base = Path(str(fname)).name
+            if not base.lower().endswith(".csv"):
+                problems.append(f"{base}: only .csv files are supported (save Excel sheets as CSV)")
+                continue
+            if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_UPLOAD_FILE_BYTES:
+                problems.append(f"{base}: not text, or larger than {MAX_UPLOAD_FILE_BYTES // 1_000_000} MB")
+                continue
+            rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+            if len(rows) < 2 or not any(c.strip() for c in rows[0]):
+                problems.append(f"{base}: needs a header row and at least one data row")
+                continue
+            safe_name = snake(base[:-4]) + ".csv"
+            while safe_name in safe:
+                safe_name = safe_name[:-4] + "_2.csv"
+            safe[safe_name] = text.lstrip("\ufeff")
+        if problems:
+            raise ValueError("Some files could not be used: " + "; ".join(problems) + ".")
+        ds = secrets.token_hex(8)
+        base_dir = self._guard(self.uploads_dir / ds)
+        data = base_dir / "data"
+        data.mkdir(parents=True)
+        try:
+            for fname, text in safe.items():
+                (data / fname).write_text(text, encoding="utf-8", newline="")
+            try:
+                tables, issues = load_tables(data)
+            except Exception as exc:  # noqa: BLE001 - a file pandas cannot read is a format problem for the user
+                raise ValueError(f"The files could not be read as CSV ({type(exc).__name__}: {exc}).") from exc
+        except Exception:
+            shutil.rmtree(base_dir, ignore_errors=True)
+            raise
+        warnings = [f"{i['file']}: {i['issue']} ({i['count']}) - {i['how_handled']}" for i in issues
+                    if i["severity"] == "high"]
+        meta = {"id": ds, "name": (name or "").strip()[:60] or "My data", "created": time.strftime("%Y-%m-%d %H:%M"),
+                "format": "generic",
+                "rows": {f"{t} rows": int(len(df)) for t, df in tables.items()},
+                "tables": {t: list(map(str, df.columns)) for t, df in tables.items()},
+                "date_range": None, "warnings": warnings}
+        (base_dir / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+        with self._plock:
+            self._profiles[ds] = self._generic_health(data)
+        return clean_json(dict(meta, health=self._profiles[ds]))
+
+    def _suggest(self, dataset: str) -> list[str]:
+        """Example one-number questions built from the uploaded columns."""
+        tables, _ = load_tables(self.dataset_dir(dataset))
+        out = []
+        for tname, df in list(tables.items())[:2]:
+            label = tname.replace("_", " ")
+            out.append(f"How many rows are in the {label} table?")
+            for col in [c for c in df.columns if str(df[c].dtype).startswith(("float", "int"))][:3]:
+                out.append(f"What is the average {col.replace('_', ' ')}?")
+            cats = [c for c in df.columns if not ID_LIKE.search(c)
+                    and str(df[c].dtype).startswith(("str", "object", "string"))
+                    and 2 <= df[c].nunique() <= 12 and df[c].nunique() < df[c].notna().sum()]
+            if cats:
+                col = min(cats, key=lambda c: df[c].nunique())
+                out.append(f"How many rows have {col.replace('_', ' ')} equal to {df[col].value_counts().index[0]}?")
+            for col in [c for c in df.columns if str(df[c].dtype).startswith("datetime")][:1]:
+                year = int(df[col].dropna().dt.year.mode().iloc[0]) if df[col].notna().any() else None
+                if year:
+                    out.append(f"How many rows have a {col.replace('_', ' ')} in {year}?")
+        return out[:8]
+
+    def upload_demo_format(self, name: str, files) -> dict:
         """Validate, store in a new workspace, clean once and profile. Nothing is kept if anything fails."""
         self._check_files(files)
         ds = secrets.token_hex(8)
@@ -331,13 +442,14 @@ class Service:
                                 "questions that filter on them need the local AI switch.")
         warnings += [n for n in clean["notes"] if "dropped" in n or "unsupported" in n]
         meta = {"id": ds, "name": (name or "").strip()[:60] or "My data", "created": time.strftime("%Y-%m-%d %H:%M"),
+                "format": "demo",
                 "rows": {"orders (after cleaning)": int(len(o)), "customers": int(len(clean["customers"])),
                          "products": int(len(clean["products"])), "payments": int(len(clean["payments"]))},
                 "date_range": [f"{lo:%Y-%m-%d}", f"{hi:%Y-%m-%d}"], "warnings": warnings}
         (base / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
         with self._plock:
-            self._profiles[ds] = prof
-        return clean_json(dict(meta, health=self._health_rows(prof)))
+            self._profiles[ds] = self._health_rows(prof)
+        return clean_json(dict(meta, health=self._profiles[ds]))
 
     # ---------- scoreboard ----------
 

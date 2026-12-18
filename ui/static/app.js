@@ -323,7 +323,7 @@ async function loadAiStatus() {
 loadAiStatus();
 
 async function loadExamples() {
-  const data = await api("/api/examples");
+  const data = await api("/api/examples?dataset=" + encodeURIComponent(currentDataset));
   const box = $("examples"); clear(box);
   for (const g of data.groups) {
     box.append(h("h3", { class: "small-h", text: g.name }),
@@ -349,7 +349,7 @@ async function loadHealth() {
 /* ---------- Raw data ---------- */
 const INJECT = /ignore all previous instructions/i;
 async function loadRawFiles() {
-  const data = await api("/api/raw/files");
+  const data = await api("/api/raw/files?dataset=" + encodeURIComponent(currentDataset));
   const sel = $("raw-file"); clear(sel);
   data.files.forEach((f) => sel.append(h("option", { value: f, text: f })));
   sel.onchange = () => showRaw(sel.value);
@@ -482,19 +482,30 @@ $("demo-btn").addEventListener("click", async () => {
 
 /* ---------- Your data (uploads) ---------- */
 let currentDataset = "demo";
+let datasetFormats = {};
+function applyDatasetMode() {
+  const generic = datasetFormats[currentDataset] === "generic";
+  $("compare").disabled = generic;
+  if (generic) $("compare").checked = false;
+  $("ai-note").hidden = !generic;
+}
 async function loadDatasets() {
   const d = await api("/api/datasets");
+  datasetFormats = Object.fromEntries(d.datasets.map((x) => [x.id, x.format || "demo"]));
   const sel = $("dataset"); clear(sel);
   d.datasets.forEach((x) => sel.append(h("option", { value: x.id, text: x.name })));
   if (!d.datasets.some((x) => x.id === currentDataset)) currentDataset = "demo";
   sel.value = currentDataset;
   renderDatasetList(d.datasets);
+  applyDatasetMode();
   return d;
 }
 function setDataset(id) {
   currentDataset = id; $("dataset").value = id;
   loaded.health = false; loaded.raw = false;   /* Health and Raw data reload for the new data set */
   clear($("result"));
+  loadExamples().catch((e) => showError(e.message));
+  applyDatasetMode();
   loadDatasets().catch((e) => showError(e.message));
 }
 $("dataset").addEventListener("change", () => setDataset($("dataset").value));
@@ -515,8 +526,10 @@ function showUploadResult(r) {
   const box = $("up-result"); clear(box);
   box.append(h("div", { class: "card summary s-answered" },
     h("div", { class: "row" }, h("span", { class: "badge b-ok", text: "ACCEPTED" }), h("b", { text: r.name })),
-    h("p", { class: "plain", text: "Orders from " + r.date_range[0] + " to " + r.date_range[1] + ". "
-      + Object.entries(r.rows).map(([k, v]) => v + " " + k).join(", ") + "." }),
+    h("p", { class: "plain", text: (r.date_range ? "Orders from " + r.date_range[0] + " to " + r.date_range[1] + ". " : "")
+      + Object.entries(r.rows).map(([k, v]) => v + " " + k).join(", ") + "."
+      + (r.format === "generic" ? " Any-format data: questions are answered by the local AI (pandas and SQL must agree)." : "") }),
+    r.tables ? h("div", { class: "chips" }, Object.entries(r.tables).map(([t, cols]) => h("span", { class: "chip", text: t + ": " + cols.join(", ") }))) : null,
     r.warnings.length ? h("ul", { class: "plain" }, r.warnings.map((w) => h("li", { text: w }))) : null,
     h("button", { class: "primary", text: "Ask questions about this data", onclick: () => { setDataset(r.id); selectTab("ask"); } })),
     section("Data health report for this upload", true, h("div", { class: "table-wrap" }, healthTable(r.health))));

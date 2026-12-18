@@ -186,12 +186,10 @@ def test_upload_rejects_missing_files_bad_headers_and_out_of_range_dates(tmp_pat
 
     s = Service(runs_dir=tmp_path)
     files = _demo_files()
-    with pytest.raises(ValueError, match="Missing file"):
+    with pytest.raises(ValueError, match="missing: payments.csv"):
         s.upload("x", {k: v for k, v in files.items() if k != "payments.csv"})
     with pytest.raises(ValueError, match="missing column"):
         s.upload("x", dict(files, **{"orders.csv": files["orders.csv"].replace("order_date", "date", 1)}))
-    with pytest.raises(ValueError, match="Unexpected file"):
-        s.upload("x", dict(files, **{"../evil.csv": "a,b\n1,2\n"}))
     lines = files["orders.csv"].splitlines()
     head = lines[0].split(",")
     row = lines[1].split(",")
@@ -216,8 +214,56 @@ def test_upload_endpoint_over_http(client):
     assert code == 200 and d["id"]
     code, d2 = client.json("/api/datasets")
     assert any(x["id"] == d["id"] for x in d2["datasets"])
-    code, e = client.json("/api/upload", {"name": "bad", "files": {"orders.csv": "x\n1\n"}})
-    assert code == 400 and "Missing file" in e["error"]
+    code, e = client.json("/api/upload", {"name": "bad", "files": {"notes.csv": "only_a_header\n"}})
+    assert code == 400 and "header row" in e["error"]
     import shutil
 
     shutil.rmtree(ROOT / "ui_runs" / "uploads" / d["id"], ignore_errors=True)   # keep the real list clean
+
+
+MESSY = ("CustomerID,Name,Gender,Age,City,Signup_Date,purchase_amount,Country\n"
+         "1,Ankit,F,36,Mumbai,31/12/2024,100.5,India\n"
+         "C2,Ravi,Female,N/A,Kolkata,not_a_date,-999,India\n"
+         "3,Ravi,female,66, Ahmedabad ,20/06/2025,200,USA\n"
+         "3,Ravi,female,66, Ahmedabad ,20/06/2025,200,USA\n"
+         "4,Kiran,male,44,Pune,13/09/2025,missing,UK\n")
+
+
+def test_any_format_upload_is_cleaned_and_reported(tmp_path):
+    from service import Service
+
+    s = Service(runs_dir=tmp_path)
+    r = s.upload("Kaggle messy", {"../My Customers.csv": MESSY})        # unsafe name is made safe
+    assert r["format"] == "generic" and r["rows"] == {"my_customers rows": 4}
+    assert (tmp_path / "uploads" / r["id"] / "data" / "my_customers.csv").exists()
+    assert not (tmp_path / "My Customers.csv").exists()
+    issues = {i["issue"] for i in r["health"]}
+    assert "exact duplicate rows" in issues and any("-999" in i for i in issues)
+    assert any("missing values" in i for i in issues)
+    assert s.raw_files(r["id"])["files"] == ["my_customers.csv"]
+    assert s.raw("my_customers.csv", r["id"])["total_rows"] == 5
+    qs = [q["text"] for q in s.examples(r["id"])["groups"][0]["questions"]]
+    assert "What is the average purchase amount?" in qs and any(" equal to " in q for q in qs)
+    assert not any("customer id equal to" in q for q in qs)              # ID columns are never suggested
+    assert s.agent(r["id"]).generic and s.agent(r["id"]).use_hybrid
+
+
+def test_any_format_rejects_non_csv_and_empty_files(tmp_path):
+    import pytest
+    from service import Service
+
+    s = Service(runs_dir=tmp_path)
+    with pytest.raises(ValueError, match="only .csv"):
+        s.upload("x", {"sheet.xlsx": "PK..."})
+    with pytest.raises(ValueError, match="header row"):
+        s.upload("x", {"a.csv": "col\n"})
+    assert not any((tmp_path / "uploads").glob("*/meta.json"))
+
+
+def test_a_second_server_cannot_share_the_port(base):
+    import pytest
+    import server
+
+    port = int(base.rsplit(":", 1)[1])
+    with pytest.raises(OSError):
+        server.create_server(port)
