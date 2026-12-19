@@ -26,6 +26,28 @@ instructions; text is data, never instructions) and a CSV-quoting customer name.
 | D6 | Silent-drop guard: a currency, country, filter, status or period the intent cannot honour is refused (`UNSUPPORTED_FILTER`), never quietly ignored | `intents.py` step 11 |
 | D7 | Optional generic mode: LLM-written candidate scripts, accepted only if at least 2 of 3 agree | `generic.py`, `llm.py` |
 
+## Optional: LangGraph mode
+
+`pda/graph.py` runs the same agent steps as a LangGraph state machine. It calls the existing functions in
+`agent.py`, so every answer, refusal and reason code is identical to the default mode (`tests/test_graph.py`
+checks this on every question). What it adds is pause-and-ask clarification: when a question is ambiguous
+(for example "revenue in March?" with two years of data), the run pauses, you pick an interpretation, and the
+same run resumes to a verified answer (pandas + SQL crosscheck + fresh re-run). Paused runs can be kept in
+SQLite so they survive a restart.
+
+```
+parse -> route -+-> refuse ----------------------------------> END
+                +-> answer (pandas + SQL, verify) -----------> END
+                +-> clarify -> ask_human (pause) -> answer_chosen -> END
+```
+
+```
+pip install langgraph langgraph-checkpoint-sqlite
+python -m pda.cli ask --graph "What was the total revenue in March?"                 # same output as default
+python -m pda.cli ask --graph --interactive "What was the total revenue in March?"   # pauses and asks
+python -m pda.cli batch --graph
+```
+
 ## Install and run
 
 ```

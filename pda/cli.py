@@ -78,16 +78,52 @@ def cmd_profile(a) -> int:
     return 0
 
 
+def make_agent(a, **kw):
+    """Plain Agent by default; GraphAgent (LangGraph) only when --graph is given."""
+    if getattr(a, "graph", False):
+        from pda.graph import GraphAgent  # optional dependency, imported only when asked for
+
+        return GraphAgent(a.data_dir, a.answers_dir, **kw)
+    return Agent(a.data_dir, a.answers_dir, **kw)
+
+
 def cmd_ask(a) -> int:
     ensure_data(a.data_dir)
-    show_record(Agent(a.data_dir, a.answers_dir, use_llm=a.llm, use_hybrid=a.hybrid).answer(a.question))
+    if getattr(a, "graph", False) and a.hybrid:
+        out("--graph and --hybrid cannot be combined yet (the LangGraph flow runs the rule-based path only).")
+        return 2
+    if getattr(a, "interactive", False):
+        return ask_interactive(a)
+    kw = {"use_llm": a.llm, **({"use_hybrid": True} if a.hybrid else {})}
+    show_record(make_agent(a, **kw).answer(a.question))
+    return 0
+
+
+def ask_interactive(a) -> int:
+    """--graph --interactive: pause at a clarification, ask the user, resume the same run."""
+    from pda.graph import GraphAgent
+
+    agent = GraphAgent(a.data_dir, a.answers_dir, use_llm=a.llm)
+    step = agent.start(a.question, thread_id="cli")
+    while step["waiting"]:
+        out(step["record"]["answer_text"])
+        for i, label in enumerate(step["options"], start=1):
+            out(f"  {i}. {label}")
+        try:
+            choice = input("Pick an option (number or label, empty to stop): ").strip()
+        except EOFError:
+            choice = ""
+        if not choice:
+            break
+        step = agent.resume("cli", choice)
+    show_record(step["record"])
     return 0
 
 
 def cmd_batch(a) -> int:
     ensure_data(a.data_dir)
     questions = load_questions(a.data_dir)
-    recs = Agent(a.data_dir, a.answers_dir).answer_batch([(q["id"], q["text"]) for q in questions])
+    recs = make_agent(a).answer_batch([(q["id"], q["text"]) for q in questions])
     for r in recs:
         out(f"{r['id']} {r['status']:<20} {r['answer_text'][:90]}")
     return 0
@@ -182,8 +218,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--llm", action="store_true")
     s.add_argument("--hybrid", action="store_true",
                    help="if the rules cannot map the question, let a local Ollama model write pandas + SQL")
+    s.add_argument("--graph", action="store_true", help="run through the LangGraph flow (needs langgraph)")
+    s.add_argument("--interactive", action="store_true", help="with --graph: ask when a clarification is needed")
     s.set_defaults(fn=cmd_ask)
-    sub.add_parser("batch").set_defaults(fn=cmd_batch)
+    b = sub.add_parser("batch")
+    b.add_argument("--graph", action="store_true", help="run through the LangGraph flow (needs langgraph)")
+    b.set_defaults(fn=cmd_batch)
     sub.add_parser("verify").set_defaults(fn=cmd_verify)
     sub.add_parser("score").set_defaults(fn=cmd_score)
     st = sub.add_parser("stress")
