@@ -302,7 +302,7 @@ async function ask(text) {
   const tick = () => { $("spin-text").textContent = "Working ... " + Math.floor((Date.now() - t0) / 1000) + " s"; };
   tick(); timer = setInterval(tick, 500);
   try {
-    const resp = await api("/api/ask", { question: text, compare: $("compare").checked, ai: $("use-ai").checked, dataset: currentDataset });
+    const resp = await api("/api/ask", { question: text, compare: $("compare").checked, ai: true, dataset: currentDataset });
     history.unshift(resp); renderHistory(); show(resp);
   } catch (e) { showError(e.message); }
   clearInterval(timer);
@@ -314,15 +314,11 @@ $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey
 async function loadAiStatus() {
   try {
     const s = await api("/api/ai/status");
-    $("use-ai-label").textContent = s.available
-      ? "Use the local model (" + s.model + ") when the rules can't answer"
-      : "Local model unavailable: " + s.why;
     const pill = $("model-status");
     pill.textContent = s.available ? s.model : "Local model offline";
     pill.className = "pill" + (s.available ? " on" : "");
     pill.title = s.available ? "Local model running in Ollama" : s.why;
-    $("use-ai").disabled = !s.available;
-  } catch (e) { $("use-ai-label").textContent = "Local model status unknown"; $("model-status").textContent = "Local model unknown"; }
+  } catch (e) { $("model-status").textContent = "Local model unknown"; }
 }
 loadAiStatus();
 
