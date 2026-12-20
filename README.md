@@ -127,7 +127,16 @@ model after the other:
 | qwen3.5:4b | 5/7 | 2 | 0 | 88 s |
 | **qwen2.5-coder:7b** (default) | **7/7** | 0 | 0 | **52 s** |
 
-Neither model gave a wrong answer: the misses of the 4B model were refusals. Override the default with
+Neither model gave a wrong answer: the misses of the 4B model were refusals.
+
+Extended run of qwen2.5-coder:7b with trick questions (salary, profit margin, a forecast and a 'why' question,
+which have no answer in the data): **9/9 answerable correct, 4/4 trick questions refused, 0 wrong numbers out of
+13**, median 26 s. With the model stopped, every question was refused and still 0 wrong numbers.
+
+Agent features in this mode: PII masking (columns with names, e-mails or phone numbers are reported and their
+values never reach the model) and verified-answer memory (a verified answer's code is saved with a hash of the
+data; the same question on the same data re-runs it with no model call: measured 27.3 s first time, 3.4 s the
+second time). Override the default with
 `PDA_OLLAMA_MODEL`.
 
 ## Safety and robustness notes

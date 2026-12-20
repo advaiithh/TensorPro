@@ -66,8 +66,8 @@ def run(model):
                      "value": rec.get("answer_value"), "seconds": round(secs), "reason": rec.get("reason_code")})
         print(f"[{model}] {verdict:7} {round(secs):4}s {rec['status']:20} {rec.get('answer_value')!s:>12}  {q}",
               flush=True)
-    data, generic, q, accepted = CASES[0]                 # ask the first question again: verified memory
-    rec, secs = ask(model, data, generic, q, base / "case1")
+    data, generic, q, accepted = CASES[1]   # ask a single-answer question again: served from verified memory
+    rec, secs = ask(model, data, generic, q, base / "case2")
     repeat = {"q": q, "verdict": judge(rec, accepted), "seconds": round(secs, 1),
               "from_memory": any(s.startswith("memory:") for s in rec.get("ai_trace", []))}
     print(f"[{model}] repeat  {secs:5.1f}s from memory={repeat['from_memory']}  {q}", flush=True)
