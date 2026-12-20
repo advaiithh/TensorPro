@@ -122,7 +122,33 @@ def load_tables(data_dir):
         while name in tables:
             name += "_2"
         tables[name] = clean_table(raw, path.name, issues)
+        pii = pii_columns(tables[name])
+        _issue(issues, path.name, f"personal data columns: {', '.join(pii)}", len(pii), "low",
+               "values are never shown to the AI model (masked); it sees only the column names")
     return tables, issues
+
+
+PII_NAME = re.compile(r"(^|_)(name|names|surname|email|mail|phone|mobile|contact|address|street|"
+                      r"ssn|aadhaar|pan|passport|dob|birth|birthday|ip)(_|$)")
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+PHONE = re.compile(r"^\+?[\d\s()-]{8,}$")
+
+
+def pii_columns(df):
+    """Columns holding personal data: found by column name, or because 30% or more of the values look like
+    e-mail addresses or phone numbers."""
+    out = []
+    for c in df.columns:
+        if PII_NAME.search(str(c)):
+            out.append(c)
+            continue
+        if not str(df[c].dtype).startswith(("str", "object", "string")):
+            continue   # numbers and parsed dates are never treated as phone numbers
+        vals = df[c].dropna().astype(str).head(500)
+        phone = vals.str.match(PHONE) & (vals.str.count(r"\d") >= 10)
+        if len(vals) and (vals.str.match(EMAIL).mean() >= 0.3 or phone.mean() >= 0.3):
+            out.append(c)
+    return out
 
 
 def issue_lines(issues):

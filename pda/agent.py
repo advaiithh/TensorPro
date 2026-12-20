@@ -382,8 +382,8 @@ class Agent:
 
     def _hybrid(self, rec: dict, text: str, res) -> dict:
         """The rules could not map the question: a local LLM writes pandas and SQL; only verified agreement counts."""
-        out = hybrid.HybridSolver(self.data_dir, self.answers_dir, self.hybrid_client,
-                                  generic=self.generic).solve(text, rec["id"])
+        solver = hybrid.HybridSolver(self.data_dir, self.answers_dir, self.hybrid_client, generic=self.generic)
+        out = solver.solve(text, rec["id"])
         rec.update(engine=f"hybrid ({out.model})", ai_trace=out.trace)
         if out.status == "unavailable":
             if res is None:
@@ -439,6 +439,7 @@ class Agent:
                                    + (f" Note: {out.notes[0]}" if out.notes else ""),
                        assumptions=[f"Reading used: {r.text}", built_by],
                        data_quality_notes=[cleaning_note] + list(out.notes))
+            solver.remember(text, r)   # verified: the same question on the same data is instant next time
             return rec
 
         conds = []

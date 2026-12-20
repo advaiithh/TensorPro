@@ -13,6 +13,7 @@ statically before it runs, and it runs in a subprocess with a timeout.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -26,7 +27,7 @@ from pathlib import Path
 from pda.cleaning import load_clean
 from pda.codegen import CLEANING_PATH, comment_block
 from pda.executor import run_script
-from pda.generic_data import issue_lines, load_tables
+from pda.generic_data import issue_lines, load_tables, pii_columns
 from pda.llm_view import llm_tables
 from pda.verifier import values_equal
 
@@ -36,6 +37,8 @@ DEFAULT_MODEL = "qwen2.5-coder:7b"
 DEFAULT_HOST = "http://127.0.0.1:11434"
 MAX_REPAIRS = 2          # extra tries after a crash or a non-number, per program
 MAX_READINGS = 2         # interpretations of one question
+MEMORY_FILE = "verified_memory.json"
+MEMORY_LIMIT = 200       # most recent verified answers kept per answers folder
 DEFAULT_BUDGET_S = 300   # whole AI attempt for one question (env PDA_AI_BUDGET_S)
 UNITS = {"USD", "EUR", "count", "percent", "kg", "number"}
 FREE_TEXT = {"product_name", "name"}   # values never shown to the model (prompt-injection defence)
@@ -270,6 +273,10 @@ class HybridSolver:
         self.data_dir = Path(data_dir).resolve()
         self.generic = generic           # data in its own format: generic loader, no business glossary
         self._issues: list[dict] = []
+        self._pii: set[str] = set()       # personal-data columns whose values the model never sees
+        self._last_code: dict[str, str] = {}   # script path -> the model code that ran successfully there
+        self._example: dict | None = None      # a similar verified past answer, shown to the model
+        self._fp: str | None = None
         self.answers_dir = Path(answers_dir)
         self.client = client or OllamaClient()
         self.max_repairs = max_repairs
@@ -283,6 +290,7 @@ class HybridSolver:
         if self._tables is None:
             if self.generic:
                 self._tables, self._issues = load_tables(self.data_dir)
+                self._pii = {c for df in self._tables.values() for c in pii_columns(df)}
             else:
                 self._tables = llm_tables(load_clean(self.data_dir))
         return self._tables
@@ -336,6 +344,8 @@ class HybridSolver:
         if known.empty:
             return "all values missing"
         missing = f"{int(s.isna().sum())} missing"
+        if col in self._pii:
+            return f"personal data (PII), values masked, {missing}"
         if str(s.dtype).startswith(("float", "int")):
             return f"number, min {known.min():g}, max {known.max():g}, mean {known.mean():.2f}, {missing}"
         if str(s.dtype).startswith("datetime"):
@@ -372,12 +382,12 @@ class HybridSolver:
                     "- Put brackets around every condition: df[(df['a'] == 1) & (df['b'] == 2)].\n"
                     "- Use merge(..., how='left') so no rows are dropped. Before merging, keep only the columns you "
                     "need: tables that share a column name get _x/_y suffixes after a merge.\n"
-                    "Reply with only one ```python code block.")
+                    + self._example_text("pandas") + "Reply with only one ```python code block.")
         return (f"You write SQLite SQL.\n{self.definitions()}\n\nTables:\n{self.schema()}\n\n"
                 f"QUESTION: {question}\nREADING TO IMPLEMENT: {reading}\n{self.hints(question)}\n"
                 "Write ONE read-only SQLite SELECT that returns one row with ONE number for this reading.\n"
                 "- Use LEFT JOIN so no rows are dropped. Dates are 'YYYY-MM-DD' text; booleans are 0/1.\n"
-                "Reply with only one ```sql code block.")
+                + self._example_text("sql") + "Reply with only one ```sql code block.")
 
     REPAIR = ("Running your code failed:\n{problem}\nThe exact columns are:\n{columns}\n"
               "Fix your code. Reply with only the corrected {lang} code block.")
@@ -473,6 +483,7 @@ class HybridSolver:
                 res = run_script(path, self.data_dir)
                 if res["ok"] and isinstance(res["value"], (int, float)):
                     trace.append(f"{label}: try {i + 1} ran in {time.time() - t0:.0f}s -> {res['value']}")
+                    self._last_code[str(path)] = code
                     return res["value"], None
                 problem = res["details"].get("error") or "the program returned no number"
                 tail = [ln for ln in (res.get("stderr") or "").splitlines() if ln.strip()][-3:]
@@ -520,9 +531,96 @@ class HybridSolver:
         else:
             trace.append(f"{tag}still MISMATCH after review: pandas {reading.py_value} vs SQL {reading.sql_value}")
 
+    # ---------- verified-answer memory ----------
+
+    def _fingerprint(self) -> str:
+        """Content hash of the data files: memory is reused only for exactly the same data."""
+        if self._fp is None:
+            h = hashlib.sha256()
+            for f in sorted(self.data_dir.glob("*.csv")):
+                h.update(f.name.encode("utf-8"))
+                h.update(f.read_bytes())
+            self._fp = h.hexdigest()[:16]
+        return self._fp
+
+    @staticmethod
+    def _norm(question: str) -> list[str]:
+        return re.sub(r"[^a-z0-9]+", " ", (question or "").lower()).split()
+
+    def _memory(self) -> list[dict]:
+        try:
+            items = json.loads((self.answers_dir / MEMORY_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [m for m in items if isinstance(m, dict) and m.get("fp") == self._fingerprint()]
+
+    def remember(self, question: str, reading: Reading) -> None:
+        """Store a verified answer's reading and code so the same question is instant next time."""
+        py, sql = self._last_code.get(str(reading.py_path)), self._last_code.get(str(reading.sql_path))
+        if not (py and sql and reading.agreed):
+            return
+        path = self.answers_dir / MEMORY_FILE
+        try:
+            items = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            items = []
+        items = [m for m in items if not (m.get("fp") == self._fingerprint() and m.get("norm") == self._norm(question))]
+        items.append({"fp": self._fingerprint(), "question": question, "norm": self._norm(question),
+                      "reading": reading.text, "unit": reading.unit, "pandas": py, "sql": sql,
+                      "value": reading.py_value, "model": self.model})
+        path.write_text(json.dumps(items[-MEMORY_LIMIT:], indent=1), encoding="utf-8")
+
+    def _recall(self, question: str) -> tuple[dict | None, dict | None]:
+        """(identical verified question, most similar verified question) for this data."""
+        words, best, best_score = set(self._norm(question)), None, 0.0
+        for m in self._memory():
+            if m.get("norm") == self._norm(question):
+                return m, None
+            other = set(m.get("norm") or [])
+            score = len(words & other) / len(words | other) if words | other else 0.0
+            if score > best_score:
+                best, best_score = m, score
+        return None, (best if best_score >= 0.5 else None)
+
+    def _example_text(self, kind: str) -> str:
+        m = self._example
+        if not m:
+            return ""
+        lang, code = ("python", m["pandas"]) if kind == "pandas" else ("sql", m["sql"])
+        return (f"A similar question on this data was answered and VERIFIED before (use it only as a guide):\n"
+                f"QUESTION: {m['question']}\nREADING: {m['reading']}\n```{lang}\n{code}\n```\n")
+
+    def _replay(self, m: dict, question: str, qid: str, trace: list[str]) -> HybridResult | None:
+        """Re-run a remembered verified answer's code on the current data; None if it no longer agrees."""
+        r = Reading(m["reading"], m.get("unit") or "number", self.answers_dir / f"{qid}.py",
+                    self.answers_dir / f"{qid}_sql.py")
+        header = f"{qid} (verified memory, first answered by {m.get('model')}): {question}\nReading: {r.text}"
+        for kind, path, code in (("pandas", r.py_path, m["pandas"]), ("sql", r.sql_path, m["sql"])):
+            path.write_text(_script(kind, code, r.unit, str(self.data_dir), header, self.generic), encoding="utf-8")
+            res = run_script(path, self.data_dir)
+            if not (res["ok"] and isinstance(res["value"], (int, float))):
+                return None
+            setattr(r, "py_value" if kind == "pandas" else "sql_value", res["value"])
+            self._last_code[str(path)] = code
+        if not r.agreed:
+            return None
+        trace.append(f"memory: same question asked before on the same data; re-ran its verified code "
+                     f"(no model call) -> {r.py_value}")
+        return HybridResult("readings", f"{m.get('model')}, from memory", readings=[r], trace=trace,
+                            notes=self.id_notes() if r.unit == "count" else [])
+
     def solve(self, question: str, qid: str) -> HybridResult:
         """Run the whole hybrid loop for one question. Never raises for model or code failures."""
         trace: list[str] = []
+        same, similar = self._recall(question)
+        if same:
+            replayed = self._replay(same, question, qid, trace)
+            if replayed:
+                return replayed
+            trace.append("memory: the remembered code no longer agrees on this data; asking the model")
+        self._example = similar
+        if similar:
+            trace.append(f"memory: using the verified answer to a similar question as an example: {similar['question']}")
         ok, why = self.client.available() if hasattr(self.client, "available") else (True, "")
         if not ok:
             return HybridResult("unavailable", self.model, why_not=why, trace=[f"local AI unavailable: {why}"])

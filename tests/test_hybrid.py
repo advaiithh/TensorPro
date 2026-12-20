@@ -326,3 +326,60 @@ def test_count_answers_carry_a_computed_id_note(tmp_path):
     assert rec["status"] == "answered" and rec["answer_value"] == 3
     assert "yields" not in rec["answer_text"]
     assert "customer_id is missing in 1 rows and repeats in 1 rows" in rec["answer_text"]
+
+
+# ---------- verified-answer memory ----------
+
+def test_same_question_is_answered_from_memory_without_the_model(data_dir, tmp_path, ref):
+    first = FakeLLM([understand("all 2025 payments converted to USD")], [CONVERTED_PY], [CONVERTED_SQL])
+    rec1 = ask(data_dir, tmp_path, first)
+    offline = FakeLLM(["{}"], ["x"], ["x"], available=False)          # model down: memory still answers
+    rec2 = ask(data_dir, tmp_path, offline)
+    assert rec1["status"] == rec2["status"] == "answered"
+    assert rec2["answer_value"] == pytest.approx(ref["converted"], abs=0.01)
+    assert not offline.calls and any(s.startswith("memory:") for s in rec2["ai_trace"])
+    assert rec2["verification"]["verified"] is True and rec2["crosscheck"]["agree"] is True
+
+
+def test_memory_is_not_reused_when_the_data_changes(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "customers.csv").write_text("CustomerID,Country,purchase_amount\n1,India,100\n2,USA,10\n", encoding="utf-8")
+    llm = FakeLLM([understand("count of rows in customers where country is India", unit="count")],
+                  [COUNT_ROWS_PY], [COUNT_ROWS_SQL])
+    agent = lambda: Agent(data, tmp_path / "answers", generic=True, hybrid_client=llm)  # noqa: E731
+    assert agent().answer("How many customers are from India?")["answer_value"] == 1
+    calls = len(llm.calls)
+    (data / "customers.csv").write_text("CustomerID,Country,purchase_amount\n1,India,100\n2,India,10\n", encoding="utf-8")
+    rec = agent().answer("How many customers are from India?")
+    assert rec["answer_value"] == 2 and len(llm.calls) > calls       # new data: the model was asked again
+
+
+def test_similar_question_gets_a_verified_example(data_dir, tmp_path):
+    ask(data_dir, tmp_path, FakeLLM([understand("all 2025 payments converted to USD")], [CONVERTED_PY], [CONVERTED_SQL]))
+    llm = FakeLLM([understand("all 2025 payments converted to USD")], [CONVERTED_PY], [CONVERTED_SQL])
+    rec = ask(data_dir, tmp_path, llm, "How much have customers paid in US dollars in the year 2025?")
+    assert rec["status"] == "answered"
+    assert any("VERIFIED before" in "".join(c) for k, c in llm.calls if k == "pandas")
+
+
+# ---------- PII masking ----------
+
+def test_personal_data_never_reaches_the_model(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "people.csv").write_text(
+        "Name,Email,Phone,Country,amount\nAnkit Sharma,ankit@mail.com,9316267914,India,10\n"
+        "Ravi Kumar,ravi@mail.com,9234603292,India,20\n", encoding="utf-8")
+    py = fence("python", "def answer(t):\n    return float(t['people']['amount'].sum())")
+    sql = fence("sql", "SELECT SUM(amount) FROM people")
+    llm = FakeLLM([understand("sum of amount over people", unit="number")], [py], [sql])
+    rec = Agent(data, tmp_path / "answers", generic=True, hybrid_client=llm).answer("What is the total amount?")
+    prompts = "".join("".join(c) for _, c in llm.calls)
+    assert rec["answer_value"] == 30
+    for secret in ("Ankit", "ravi@mail.com", "9316267914"):
+        assert secret not in prompts
+    assert "personal data (PII), values masked" in prompts
+    from pda.generic_data import load_tables
+    _, issues = load_tables(data)
+    assert any(i["issue"].startswith("personal data columns: name, email, phone") for i in issues)
